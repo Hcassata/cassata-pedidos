@@ -98,6 +98,11 @@ Lado fábrica (panel interno):
 
 **Diciembre 2026** — Chemari planteó una idea para más adelante: que cada franquicia pueda ver en esta misma app sus facturas, lo pendiente de pago, sus albaranes y los lotes de lo recibido, enlazado con otro proyecto suyo ("Cassata · Gestión" / réplica de Nemesis — ver `/areas/replica-nemesis.md` y `/areas/cassata-obrador.md` si se retoma). **De momento lo dejó aparcado explícitamente ("ahora no")** — no construir nada de esto sin que ella lo pida.
 
+**8 dic 2026** — ejercicios por año + festivos 2027:
+- Festivos 2027 añadidos (solo oficiales, decisión de Chemari): Decreto 42/2026 del Consell + locales de Petrer 17 may y 7 oct (estos dos aún sin confirmar en DOGV a esta fecha). Jueves Santo y San Juan ya NO se bloquean en 2027.
+- Separación por ejercicio: cada pedido pertenece al año de su **fecha de entrega** (si no tiene, al de creación). La app abre en el año en curso y hay un desplegable "Ejercicio AAAA" (desde 2026) en el panel de fábrica y en "Mis pedidos". Filtra Histórico, Resumen, Informes, Red, IA y ficha de franquicia. Los pedidos no enviados se ven siempre. `fabAllOrdersRaw` guarda todo (para la comparativa interanual); `fabAllOrders` es el ejercicio seleccionado. Al consultar un año cerrado, "Mis pedidos" pide `limit=all` (sin el tope de 50 globales) y no se autorrefresca.
+- Bug arreglado de paso: el Resumen no se redibujaba cuando el periodo no tenía pedidos (se quedaba con lo anterior).
+
 ## Deuda técnica conocida y pendiente (aplazada, no abordada todavía)
 
 Acordado con Chemari el 26 de agosto aplazar hasta "que terminara la temporada en octubre" — sigue sin tocarse a fecha de hoy (diciembre), vale la pena preguntarle si quiere abordarlo ya:

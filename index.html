@@ -209,6 +209,9 @@ select:focus,input:focus,textarea:focus{border-color:var(--navy);}
 .fab-close{background:rgba(255,255,255,.15);border:none;border-radius:8px;color:var(--white);font-size:18px;width:32px;height:32px;cursor:pointer;display:flex;align-items:center;justify-content:center;}
 .fab-body{padding:20px;flex:1;}
 .fab-tab-row{display:flex;gap:8px;margin-bottom:16px;}
+.ejercicio-bar{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-bottom:10px;}
+.ejercicio-sel{width:auto;padding:6px 10px;border:1.5px solid var(--border);border-radius:10px;font-family:Barlow Condensed,sans-serif;font-size:15px;font-weight:700;color:var(--navy-text);background:transparent;cursor:pointer;}
+.ejercicio-aviso{font-size:12px;color:var(--text-mid);margin:-4px 0 12px;text-align:right;}
 .fab-tab{flex:1;padding:8px;border-radius:12px;border:1.5px solid var(--border);background:var(--gray);font-family:"Barlow Condensed",sans-serif;font-size:14px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;cursor:pointer;color:var(--text-mid);transition:all .2s;-webkit-tap-highlight-color:transparent;}
 .fab-tab.active{background:var(--navy);color:var(--white);border-color:var(--navy);}
 .order-card{background:var(--cream);border-radius:12px;border:1px solid var(--border);padding:14px 16px;margin-bottom:10px;cursor:pointer;transition:border-color .2s;-webkit-tap-highlight-color:transparent;}
@@ -532,6 +535,7 @@ body[data-theme="dark"] .theme-toggle{ background:rgba(30,39,73,.9); border-colo
         <div style="font-family:Barlow Condensed,sans-serif;font-size:22px;font-weight:800;color:var(--navy-text);">Mis pedidos</div>
         <button id="btn-nuevo" style="padding:10px 18px;background:var(--navy);color:#fff;border:none;border-radius:10px;font-family:Barlow Condensed,sans-serif;font-size:14px;font-weight:800;text-transform:uppercase;cursor:pointer;touch-action:manipulation;">+ Nuevo pedido</button>
       </div>
+      <div id="mis-ejercicio" class="ejercicio-bar"></div>
       <div id="mis-pedidos-insight"></div>
       <div id="historial-list"></div>
     </div>
@@ -729,6 +733,7 @@ body[data-theme="dark"] .theme-toggle{ background:rgba(30,39,73,.9); border-colo
         </div>
       </div>
       <div id="fab-main" style="display:none">
+        <div class="ejercicio-bar" id="fab-ejercicio"></div>
         <div class="fab-tab-row">
           <button class="fab-tab active" id="ftab-list" onclick="fabTab('list')">📋 Pedidos</button>
           <button class="fab-tab" id="ftab-stats" onclick="fabTab('stats')">📊 Resumen</button>
@@ -773,7 +778,37 @@ const FESTIVOS   = new Set([
   '2026-01-01','2026-01-06','2026-03-19','2026-04-02','2026-04-03',
   '2026-05-01','2026-06-09','2026-06-24','2026-08-15','2026-10-09',
   '2026-10-12','2026-11-01','2026-12-06','2026-12-08','2026-12-25',
+  // 2027: Decreto 42/2026 del Consell (DOGV 25-03-2026) + locales de Petrer (17 may, 7 oct)
+  '2027-01-01','2027-01-06','2027-03-19','2027-03-26','2027-03-29',
+  '2027-05-01','2027-05-17','2027-10-07','2027-10-09','2027-10-12',
+  '2027-11-01','2027-12-06','2027-12-08','2027-12-25',
 ]);
+
+// ── EJERCICIO (año contable) ────────────────────────────────
+// Cada pedido pertenece al año de su fecha de ENTREGA (si no tiene, al de creación).
+// Por defecto se ve el ejercicio en curso; se puede cambiar para consultar años anteriores.
+// Los pedidos pendientes / en preparación se ven siempre, sean del año que sean.
+const EJERCICIO_INICIO = 2026;
+window._ejercicio = new Date().getFullYear();
+function orderYear(o){
+  var d = parseFechaCassata(o && o.fecha) || parseFechaCassata(o && o.createdAt);
+  return d ? d.getFullYear() : null;
+}
+function enEjercicio(o){ return orderYear(o) === window._ejercicio; }
+function ejerciciosDisponibles(){
+  var hoy = new Date().getFullYear(), ys = [];
+  for (var y = hoy; y >= EJERCICIO_INICIO; y--) ys.push(y);
+  return ys;
+}
+function ejercicioSelectHtml(onchangeFn){
+  return '<select class="ejercicio-sel" onchange="'+onchangeFn+'(+this.value)" aria-label="Ejercicio">' +
+    ejerciciosDisponibles().map(function(y){
+      return '<option value="'+y+'"'+(y===window._ejercicio?' selected':'')+'>Ejercicio '+y+'</option>';
+    }).join('') + '</select>';
+}
+function syncEjercicioSelects(){
+  document.querySelectorAll('.ejercicio-sel').forEach(function(s){ s.value = String(window._ejercicio); });
+}
 
 // ── HELPERS ─────────────────────────────────────────────────
 function showToast(msg, opts){
@@ -1544,8 +1579,18 @@ function resetApp(){
 // ── FACTORY PANEL ─────────────────────────────────────────────
 let fabLoggedIn=false;
 let fabOrders=[];      // active orders only (Pendiente / En preparación) — fast, complete
-let fabAllOrders=[];   // full order history — used for stats/informes/mapa/IA, fetched on demand
+let fabAllOrders=[];   // order history of the selected EJERCICIO — used for stats/informes/mapa/IA
+let fabAllOrdersRaw=[]; // full order history, every year (for year-over-year comparisons)
 let _allOrdersLoadedAt=0;
+let _fabCurTab='list';
+function applyEjercicioFab(){ fabAllOrders = (fabAllOrdersRaw||[]).filter(enEjercicio); }
+async function setEjercicioFab(y){
+  window._ejercicio = y; syncEjercicioSelects(); applyEjercicioFab();
+  fabHistMes='';
+  // En un ejercicio cerrado, "mes actual" no tiene sentido: mostrar el año entero
+  if (y !== new Date().getFullYear() && window._statsPeriod === 'mes') window._statsPeriod = 'año';
+  if (fabLoggedIn) await fabTab(_fabCurTab);
+}
 let fabListMode='activos'; // 'activos' | 'historico' — which view the Pedidos tab shows
 let fabHistFranq='';
 let fabHistMes='';
@@ -1559,6 +1604,7 @@ async function fabLogin(){
     fabLoggedIn=true;
     document.getElementById('fab-login').style.display='none';
     document.getElementById('fab-main').style.display='';
+    var fe=document.getElementById('fab-ejercicio'); if(fe) fe.innerHTML=ejercicioSelectHtml('setEjercicioFab');
     await fabRefresh();
   } else {
     document.getElementById('fab-err').textContent='Contraseña incorrecta.';
@@ -1592,7 +1638,7 @@ function setListMode(mode){
   if (mode === 'activos') {
     renderOrders();
   } else {
-    if (!fabAllOrders.length) document.getElementById('fab-list-body').innerHTML='<div class="empty-msg"><div class="empty-icon">⏳</div>Cargando histórico completo de pedidos…</div>';
+    if (!_allOrdersLoadedAt) document.getElementById('fab-list-body').innerHTML='<div class="empty-msg"><div class="empty-icon">⏳</div>Cargando histórico completo de pedidos…</div>';
     ensureAllOrders().then(function(){ populateHistFilters(); renderHistorico(); });
   }
 }
@@ -1701,6 +1747,7 @@ function updateBadge(){
 }
 
 async function fabTab(t){
+  _fabCurTab = t;
   ['list','stats','franq','informe','mapa','ia','avisos'].forEach(function(p){
     var el=document.getElementById('fab-panel-'+p); if(el) el.style.display=t===p?'':'none';
     var tb=document.getElementById('ftab-'+p); if(tb) tb.classList.toggle('active',t===p);
@@ -1736,10 +1783,10 @@ async function fabTab(t){
 // Cached for a minute so switching tabs repeatedly doesn't refetch every time.
 async function ensureAllOrders(force){
   var stale = (Date.now() - _allOrdersLoadedAt) > 60000;
-  if (force || stale || !fabAllOrders.length) await fabFetchAll();
+  if (force || stale || !_allOrdersLoadedAt) await fabFetchAll();
 }
 async function ensureAllOrdersWithSpinner(panelId){
-  var needsFetch = (Date.now() - _allOrdersLoadedAt) > 60000 || !fabAllOrders.length;
+  var needsFetch = (Date.now() - _allOrdersLoadedAt) > 60000 || !_allOrdersLoadedAt;
   if (needsFetch) {
     var el = document.getElementById(panelId);
     if (el) el.innerHTML = '<div class="empty-msg"><div class="empty-icon">⏳</div>Cargando histórico completo de pedidos…</div>';
@@ -2086,8 +2133,9 @@ function renderStats() {
 
   // ── Period selector UI ────────────────────────────────────────────────────
   var now = new Date();
-  var curY = now.getFullYear();
+  var curY = window._ejercicio; // ejercicio seleccionado (por defecto, el año en curso)
   var curM = now.getMonth(); // 0-based
+  var esAnoActual = curY === now.getFullYear();
 
   if (!window._statsPeriod) window._statsPeriod = 'mes';
   if (!window._statsCustomFrom) window._statsCustomFrom = '';
@@ -2096,7 +2144,7 @@ function renderStats() {
   var periodHtml =
     '<div style="display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap;">' +
     ['mes','año','custom'].map(function(p){
-      var label = p==='mes'?'📅 Mes actual':p==='año'?'📆 Año en curso':'🗓 Elegir fechas';
+      var label = p==='mes'?(esAnoActual?'📅 Mes actual':'📅 '+MESES[curM]+' '+curY):p==='año'?(esAnoActual?'📆 Año en curso':'📆 Año '+curY):'🗓 Elegir fechas';
       var active = window._statsPeriod===p;
       return '<button class="stats-period-btn" data-period="'+p+'" style="padding:8px 16px;border-radius:20px;border:1.5px solid '+(active?'var(--navy)':'var(--border)')+';background:'+(active?'var(--navy)':'#fff')+';color:'+(active?'#fff':'var(--navy)')+';font-family:Barlow Condensed,sans-serif;font-size:14px;font-weight:700;cursor:pointer;">'+label+'</button>';
     }).join('') + '</div>';
@@ -2111,7 +2159,7 @@ function renderStats() {
   }
 
   // ── Filter orders by period ───────────────────────────────────────────────
-  var orders = (fabAllOrders || []).filter(function(o) {
+  var orders = ((window._statsPeriod === 'custom' ? fabAllOrdersRaw : fabAllOrders) || []).filter(function(o) {
     if (!o.fecha) return false;
     var d;
     try {
@@ -2140,6 +2188,10 @@ function renderStats() {
     // Render first, then attach listeners
   var _statsHtml = periodHtml +
       '<div class="empty-msg"><div class="empty-icon">📅</div>No hay pedidos en este período.</div>';
+    el.innerHTML = _statsHtml;
+    el.querySelectorAll('.stats-period-btn').forEach(function(btn){
+      btn.addEventListener('click', function(){ setStatsPeriod(this.getAttribute('data-period')); });
+    });
     return;
   }
 
@@ -2193,7 +2245,7 @@ function renderStats() {
   // ── Año contra año (comparativa) ──────────────────────────────────────────
   var yoyHtml = '';
   if (window._statsPeriod === 'mes' || window._statsPeriod === 'año') {
-    var prevOrders = (fabAllOrders || []).filter(function(o) {
+    var prevOrders = (fabAllOrdersRaw || []).filter(function(o) {
       if (!o.fecha) return false;
       var d;
       try {
@@ -2379,7 +2431,7 @@ async function fabFetchAll() {
   try {
     var r = await fetch(SCRIPT_URL+'?action=list&limit=all');
     var d = await r.json();
-    if(d && d.ok) fabAllOrders = d.orders || [];
+    if(d && d.ok) { fabAllOrdersRaw = d.orders || []; applyEjercicioFab(); }
     _allOrdersLoadedAt = Date.now();
   } catch(e) { console.warn('fabFetchAll error:', e); }
   return fabAllOrders;
@@ -2387,7 +2439,7 @@ async function fabFetchAll() {
 // Looks in the active set first, falls back to the full history (for orders already marked Enviado).
 function findOrderById(id) {
   var o = (fabOrders||[]).find(function(x){return x.id===id;});
-  if (!o) o = (fabAllOrders||[]).find(function(x){return x.id===id;});
+  if (!o) o = (fabAllOrdersRaw||[]).find(function(x){return x.id===id;});
   return o;
 }
 fabFetchActive().then(updateBadge);
@@ -2417,6 +2469,7 @@ function pinEnter() {
   if(err)err.textContent='';
   window.currentFranquicia={pin:pinBuf,nombre:nombre};
   document.getElementById('historial-section').style.display='block';
+  var me=document.getElementById('mis-ejercicio'); if(me) me.innerHTML=ejercicioSelectHtml('setEjercicioMis');
   document.getElementById('btn-entrar').style.display='none';
   loadMisPedidos();
   startHistorialRefresh();
@@ -2437,9 +2490,17 @@ function pinGoNew() {
   maybeOfferDraftRestore();
 }
 
+function setEjercicioMis(y){
+  window._ejercicio = y; syncEjercicioSelects();
+  window._misPedidos = [];
+  loadMisPedidos();
+}
 function loadMisPedidos(silent) {
   var el=document.getElementById('historial-list');
   if(!el)return;
+  var esAnoActual = window._ejercicio === new Date().getFullYear();
+  // Un ejercicio cerrado no cambia: no hace falta refrescarlo cada 20 s
+  if(silent && !esAnoActual) return;
   if(!silent) showSkeletonHistorial();
 
   var cb='_mis'+Date.now();
@@ -2451,7 +2512,8 @@ function loadMisPedidos(silent) {
       return;
     }
     if(!window.currentFranquicia)return;
-    var orders=(d.orders||[]).filter(function(o){return o.heladeria===window.currentFranquicia.nombre;});
+    // Solo los pedidos de esta franquicia y de este ejercicio (los no enviados se ven siempre)
+    var orders=(d.orders||[]).filter(function(o){return o.heladeria===window.currentFranquicia.nombre && (enEjercicio(o) || o.status!=='Enviado');});
     // Detect status changes
     var prev=window._misPedidos||[];
     var changed={};
@@ -2462,7 +2524,9 @@ function loadMisPedidos(silent) {
     window._misPedidos=orders;
     renderMisPedidosInsight(orders);
     if(!orders.length){
-      el.innerHTML='<div style="text-align:center;padding:20px;color:var(--text-light);font-size:14px;">No tienes pedidos todavía.<br>Pulsa <strong>+ Nuevo pedido</strong></div>';
+      el.innerHTML = esAnoActual
+        ? '<div style="text-align:center;padding:20px;color:var(--text-light);font-size:14px;">No tienes pedidos todavía en '+window._ejercicio+'.<br>Pulsa <strong>+ Nuevo pedido</strong></div>'
+        : '<div style="text-align:center;padding:20px;color:var(--text-light);font-size:14px;">No hay pedidos del ejercicio '+window._ejercicio+'.</div>';
       return;
     }
     el.innerHTML=orders.map(function(o,idx){
@@ -2504,7 +2568,7 @@ function loadMisPedidos(silent) {
     delete window[cb]; s.remove();
     if(!silent) el.innerHTML='<div style="text-align:center;padding:20px;color:var(--text-light);">Error de conexión</div>';
   };
-  s.src='https://script.google.com/macros/s/AKfycbzjDTfIPyQSKkjbyFXWgJSqoonpPJU_rUXPxUgyJos7HLNr3inIZaR5jU0esgYFuP6x6w/exec?action=list&callback='+cb+'&t='+Date.now();
+  s.src='https://script.google.com/macros/s/AKfycbzjDTfIPyQSKkjbyFXWgJSqoonpPJU_rUXPxUgyJos7HLNr3inIZaR5jU0esgYFuP6x6w/exec?action=list'+(esAnoActual?'':'&limit=all')+'&callback='+cb+'&t='+Date.now();
   document.body.appendChild(s);
 }
 
