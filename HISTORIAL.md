@@ -109,6 +109,13 @@ Lado fábrica (panel interno):
 
 **11 dic 2026** — envío de pedido con confirmación real (solo frontend): tras enviar, la app consulta la lista (JSONP) y busca el pedido (franquicia + fecha entrega + total/nº líneas + creado hace <2 min). Solo si aparece muestra éxito/confeti con el **nº real**; si no, avisa, mantiene el pedido y ofrece «Reintentar envío» (que primero comprueba si ya llegó, para no duplicar). Sin conexión: avisa y no envía. Pendiente: probar de punta a punta con un pedido real de prueba (franquicia Otra, PIN 0000) y borrar la fila.
 
+**11 dic 2026** — **seguridad hecha (lote de backend)**:
+- Backend v2 (versión 33 del despliegue, misma URL), copia en `backend/Codigo.gs` (sin secretos). PIN y contraseña de fábrica se validan en el servidor; secretos en *Propiedades del script* (`FAB_PWD`, `PINS_JSON`, `ENFORCE`, y `ANTHROPIC_API_KEY` pendiente de crear). `ENFORCE=1` activo: sin PIN/contraseña no se lee ni cambia nada; cada franquicia solo recibe sus pedidos.
+- Cliente: ya no contiene la contraseña ni los PIN (`auth_check` contra el servidor). La contraseña de fábrica recordada se guarda en localStorage (`cassata_fab_pw`). La pestaña "PINs" ya no muestra los PIN (se editan en `PINS_JSON`).
+- Mismico Caudete ahora tiene código MIS en el servidor (antes PED).
+- Para cambiar un PIN o la contraseña: Apps Script > Configuración del proyecto > Propiedades del script.
+- PENDIENTE: crear clave nueva de la API de Anthropic, ponerla en `ANTHROPIC_API_KEY` y revocar la antigua (quedó expuesta en el chat). Hasta entonces los dos asistentes de IA no responden. Los móviles con la versión antigua cacheada no podrán pedir hasta recargar.
+
 ## Deuda técnica conocida y pendiente (aplazada, no abordada todavía)
 
 Acordado con Chemari el 26 de agosto aplazar hasta "que terminara la temporada en octubre" — sigue sin tocarse a fecha de hoy (diciembre), vale la pena preguntarle si quiere abordarlo ya:
