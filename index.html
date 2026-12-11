@@ -687,6 +687,17 @@ body[data-theme="dark"] .theme-toggle{ background:rgba(30,39,73,.9); border-colo
       <div style="font-size:11px;font-weight:700;color:#E24B4A;padding:4px 0">D</div>
     </div>
     <div id="cal-grid" style="display:grid;grid-template-columns:repeat(7,1fr);gap:3px;"></div>
+    <div id="cal-plazo" style="margin-top:12px;font-size:12px;color:var(--text-light);line-height:1.4;"></div>
+    <div style="margin-top:8px;">
+      <button type="button" onclick="toggleExcep()" style="background:none;border:none;color:var(--navy-text);font-weight:700;font-size:13px;text-decoration:underline;cursor:pointer;padding:0;">¿Lo necesitas antes? Pedir excepción</button>
+      <div id="cal-excep" style="display:none;margin-top:8px;">
+        <input type="date" id="ex-fecha" style="width:100%;padding:9px;border:1.5px solid var(--border);border-radius:10px;margin-bottom:6px;">
+        <input type="tel" id="ex-tel" placeholder="Teléfono de contacto" style="width:100%;padding:9px;border:1.5px solid var(--border);border-radius:10px;margin-bottom:6px;">
+        <textarea id="ex-motivo" placeholder="Motivo (opcional)" rows="2" style="width:100%;padding:9px;border:1.5px solid var(--border);border-radius:10px;margin-bottom:6px;"></textarea>
+        <button type="button" id="ex-btn" onclick="enviarExcep()" style="width:100%;background:var(--navy);color:#fff;border:none;border-radius:10px;padding:10px;font-weight:800;cursor:pointer;">Enviar solicitud a fábrica</button>
+        <div id="ex-msg" style="font-size:12px;margin-top:6px;"></div>
+      </div>
+    </div>
     <div style="margin-top:12px;background:#FEF2F2;border-radius:8px;padding:8px 12px;font-size:12px;color:#991B1B;display:flex;align-items:center;gap:6px;">
       <span style="width:12px;height:12px;background:#FCA5A5;border-radius:3px;flex-shrink:0;display:inline-block;"></span>
       No disponible (festivo o fin de semana)
@@ -916,7 +927,20 @@ function fmtDate(iso){ if(!iso) return '—'; try{ const p=iso.split('-'); const
 let calY, calM, calMin;
 function openCal(){
   calMin=minFecha(); calY=calMin.getFullYear(); calM=calMin.getMonth();
+  var pz=document.getElementById('cal-plazo');
+  if(pz) pz.textContent='Plazo: 3 días hábiles de antelación. Si pides a partir de las 12:00, cuenta 4. Sábados, domingos y festivos no cuentan. Primera fecha disponible: '+calMin.toLocaleDateString('es-ES',{weekday:'long',day:'numeric',month:'long'})+'.';
   renderCal(); document.getElementById('cal-overlay').classList.add('open');
+}
+function toggleExcep(){ var e=document.getElementById('cal-excep'); e.style.display=e.style.display==='none'?'':'none'; }
+async function enviarExcep(){
+  var f=document.getElementById('ex-fecha').value, m=document.getElementById('ex-msg'), b=document.getElementById('ex-btn');
+  if(!f){ m.style.color='#E24B4A'; m.textContent='Elige la fecha que necesitas.'; return; }
+  if(!window.currentFranquicia){ m.style.color='#E24B4A'; m.textContent='Entra primero con tu PIN.'; return; }
+  b.disabled=true; m.style.color='var(--text-light)'; m.textContent='Enviando…';
+  var r=await srvCall(Object.assign({action:'excepcion',fecha:f,telefono:document.getElementById('ex-tel').value,motivo:document.getElementById('ex-motivo').value},credFranq()),15000);
+  b.disabled=false;
+  if(r&&r.ok){ m.style.color='#2e7d32'; m.textContent='✅ Solicitud enviada. Fábrica te contestará por teléfono.'; }
+  else { m.style.color='#E24B4A'; m.textContent='No se pudo enviar. Llama a fábrica.'; }
 }
 function closeCal(){ document.getElementById('cal-overlay').classList.remove('open'); }
 function calNav(d){ calM+=d; if(calM>11){calM=0;calY++;} if(calM<0){calM=11;calY--;} renderCal(); }
@@ -1313,6 +1337,48 @@ function animateTotalCount(target){
 }
 
 // ── SEND ORDER ────────────────────────────────────────────────
+// ── AVISO DE CAMBIO DE ESTADO ─────────────────────────────────
+function avisoEstados(orders){
+  var key='cassata_estados_'+(window.currentFranquicia?window.currentFranquicia.nombre:''), vistos={}, primera=false;
+  try{ var raw=localStorage.getItem(key); if(raw) vistos=JSON.parse(raw); else primera=true; }catch(e){}
+  var cambios=[]; var nuevo={};
+  orders.forEach(function(o){ nuevo[o.id]=o.status; if(!primera && vistos[o.id] && vistos[o.id]!==o.status) cambios.push(o); });
+  try{ localStorage.setItem(key,JSON.stringify(nuevo)); }catch(e){}
+  if(!cambios.length) return;
+  var d=document.createElement('div');
+  d.style.cssText='position:fixed;left:12px;right:12px;top:12px;z-index:700;background:#1b5e20;color:#fff;border-radius:14px;padding:12px 16px;font-size:14px;box-shadow:0 6px 24px rgba(0,0,0,.3);display:flex;justify-content:space-between;gap:10px;align-items:center;';
+  d.innerHTML='<span>'+cambios.map(function(o){return '📦 Pedido <b>'+o.id+'</b>: '+o.status;}).join('<br>')+'</span><button style="background:none;border:none;color:#fff;font-size:20px;cursor:pointer;">✕</button>';
+  d.querySelector('button').onclick=function(){d.remove();};
+  document.body.appendChild(d); setTimeout(function(){ if(d.parentNode) d.remove(); },15000);
+}
+
+// ── ACCESOS: PIN Y CONTRASEÑA (solo fábrica) ─────────────────
+async function renderAccesos(){
+  var box=document.getElementById('fab-accesos'); if(!box) return;
+  box.innerHTML='<div style="margin-top:18px;font-weight:800;color:var(--navy-text);">🔐 Accesos</div><div style="font-size:13px;color:var(--text-light);">Cargando…</div>';
+  var r=await srvCall(Object.assign({action:'get_pins'},credFab()),15000);
+  if(!r||!r.ok){ box.innerHTML='<div style="margin-top:18px;font-size:13px;color:#E24B4A;">No se pudieron cargar los accesos.</div>'; return; }
+  var inp='padding:8px;border:1.5px solid var(--border);border-radius:10px;font-size:14px;';
+  box.innerHTML='<div style="margin-top:18px;font-weight:800;color:var(--navy-text);">🔐 Accesos</div>'+
+    FRANQ_NOMBRES.map(function(n,i){ return '<div style="display:flex;gap:8px;align-items:center;margin-top:8px;"><span style="flex:1;font-size:14px;">'+n+'</span>'+
+      '<input id="pin-'+i+'" value="'+(r.pins[n]||'')+'" maxlength="4" inputmode="numeric" style="width:70px;text-align:center;'+inp+'">'+
+      '<button onclick="guardarPin('+i+')" style="background:var(--navy);color:#fff;border:none;border-radius:10px;padding:8px 12px;font-weight:700;cursor:pointer;">Guardar</button></div>'; }).join('')+
+    '<div style="margin-top:14px;display:flex;gap:8px;"><input id="nuevo-fab" type="password" placeholder="Nueva contraseña de fábrica (mín. 8)" style="flex:1;'+inp+'">'+
+    '<button onclick="guardarFabPwd()" style="background:var(--navy);color:#fff;border:none;border-radius:10px;padding:8px 12px;font-weight:700;cursor:pointer;">Cambiar</button></div>'+
+    '<div id="acc-msg" style="font-size:13px;margin-top:8px;"></div>';
+}
+async function guardarPin(i){
+  var m=document.getElementById('acc-msg'), pin=document.getElementById('pin-'+i).value.trim();
+  var r=await srvCall(Object.assign({action:'set_pin',nombre:FRANQ_NOMBRES[i],pin:pin},credFab()),15000);
+  m.style.color=r&&r.ok?'#2e7d32':'#E24B4A'; m.textContent=r&&r.ok?'✅ PIN de '+FRANQ_NOMBRES[i]+' cambiado. Avísales.':((r&&r.error)||'No se pudo guardar.');
+}
+async function guardarFabPwd(){
+  var m=document.getElementById('acc-msg'), v=document.getElementById('nuevo-fab').value;
+  var r=await srvCall(Object.assign({action:'set_fab_pwd',nuevo:v},credFab()),15000);
+  if(r&&r.ok){ window._fabPwd=v; try{ if(localStorage.getItem('cassata_fab_pw')) localStorage.setItem('cassata_fab_pw',v); }catch(e){} document.getElementById('nuevo-fab').value=''; }
+  m.style.color=r&&r.ok?'#2e7d32':'#E24B4A'; m.textContent=r&&r.ok?'✅ Contraseña cambiada. Apúntala.':((r&&r.error)||'No se pudo cambiar.');
+}
+
 // ── AUTO-ACTUALIZACIÓN ────────────────────────────────────────
 // Compara la fecha de la página cargada (document.lastModified) con la del servidor.
 // Si hay versión nueva: se recarga sola si no hay nada a medias; si no, avisa con un botón.
@@ -1907,6 +1973,7 @@ async function fabTab(t){
     document.querySelectorAll('.fab-franq-card').forEach(function(el){
       el.addEventListener('click',function(){showFranquiciaPedidos(this.getAttribute('data-nombre'));});
     });
+    if(fp){ var ac=document.createElement('div'); ac.id='fab-accesos'; fp.appendChild(ac); renderAccesos(); }
   } else if(t==='informe') {
     await ensureAllOrdersWithSpinner('fab-panel-informe');
     renderInformes();
@@ -2674,6 +2741,7 @@ function loadMisPedidos(silent) {
       if(p&&p.status!==o.status) changed[o.id]=true;
     });
     window._misPedidos=orders;
+    avisoEstados(orders);
     renderMisPedidosInsight(orders);
     if(!orders.length){
       el.innerHTML = esAnoActual
