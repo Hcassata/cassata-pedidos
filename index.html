@@ -1563,8 +1563,8 @@ function downloadCSV(content,filename){
 function printHTML(html){
   var old=document.getElementById('print-frame'); if(old) old.remove();
   var f=document.createElement('iframe');
-  f.id='print-frame'; f.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
-  f.onload=function(){ try{ f.contentWindow.focus(); f.contentWindow.print(); }catch(e){ showToast('No se pudo abrir la impresión'); } };
+  f.id='print-frame'; f.style.cssText='position:fixed;left:-10000px;top:0;width:800px;height:1100px;border:0;';
+  f.onload=function(){ setTimeout(function(){ try{ f.contentWindow.focus(); f.contentWindow.print(); }catch(e){ showToast('No se pudo abrir la impresión'); } },300); };
   document.body.appendChild(f);
   f.srcdoc=html;
 }
