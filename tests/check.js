@@ -1,0 +1,66 @@
+// Pruebas automáticas de Cassata Pedidos. Uso:  node tests/check.js
+// Revisa lo básico antes de subir: sintaxis, secretos, festivos y funciones de claves/fechas.
+const fs = require('fs'), path = require('path'), vm = require('vm');
+const root = path.join(__dirname, '..');
+const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+let fallos = 0, ok = 0;
+function t(nombre, cond, extra) { if (cond) { ok++; } else { fallos++; console.log('❌ ' + nombre + (extra ? ' → ' + extra : '')); } }
+
+// 1) Sintaxis de todos los scripts y del backend
+const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
+t('hay scripts en index.html', scripts.length > 0);
+scripts.forEach((s, i) => { try { new Function(s); t('sintaxis script ' + i, true); } catch (e) { t('sintaxis script ' + i, false, e.message); } });
+const back = fs.readFileSync(path.join(root, 'backend', 'Codigo.gs'), 'utf8');
+try { new Function(back.replace(/^const /gm, 'var ')); t('sintaxis backend', true); } catch (e) { t('sintaxis backend', false, e.message); }
+
+// 2) Secretos: nada de claves ni contraseñas en el repo público
+['sk-ant-', 'cassata2025', 'ANTHROPIC_API_KEY *= *["\'][^"\']{10}'].forEach(p => {
+  t('sin secreto "' + p + '" en index.html', !new RegExp(p).test(html));
+  t('sin secreto "' + p + '" en backend', !new RegExp(p).test(back));
+});
+t('sin canal ntfy en claro', !/ntfy\.sh\/cassata/.test(html + back));
+
+// 3) Funciones puras extraídas del código real
+function extraer(src, nombre) {
+  const i = src.indexOf('function ' + nombre + '(');
+  if (i < 0) throw new Error('no encuentro ' + nombre);
+  let j = src.indexOf('{', i), d = 0;
+  for (let k = j; k < src.length; k++) { if (src[k] === '{') d++; else if (src[k] === '}') { d--; if (d === 0) return src.slice(i, k + 1); } }
+}
+const todo = scripts.join('\n');
+const festivos = todo.match(/const FESTIVOS\s*=\s*new Set\(\[([\s\S]*?)\]\)/);
+t('lista de festivos encontrada', !!festivos);
+const ctx = { Set };
+vm.createContext(ctx);
+vm.runInContext('const FESTIVOS=new Set([' + festivos[1] + ']);', ctx);
+['nombreItem', 'nombreDeClave', 'isoDate', 'isHabil', 'eur', 'mesKeyPedido'].forEach(f => vm.runInContext(extraer(todo, f), ctx));
+const r = (c) => vm.runInContext(c, ctx);
+
+// claves de artículos
+t("nombreItem normal", r("nombreItem('Chocolate|55')") === 'Chocolate');
+t("nombreItem AUX", r("nombreItem('AUX|Cuchara Aut Inox N50|55')") === 'Cuchara Aut Inox N50');
+t("nombreItem PAN", r("nombreItem('PAN|Barra|25')") === 'Barra');
+t("nombreDeClave AUX", r("nombreDeClave('AUX|Gorra Cassata|55')") === 'Gorra Cassata');
+t("nombreDeClave 2,5L", r("nombreDeClave('Chocolate|25')") === 'Chocolate');
+
+// fechas y festivos
+t('sábado no es hábil', r("isHabil(new Date(2026,11,12))") === false);
+t('domingo no es hábil', r("isHabil(new Date(2026,11,13))") === false);
+t('lunes normal es hábil', r("isHabil(new Date(2026,11,14))") === true);
+t('8 dic 2026 festivo', r("isHabil(new Date(2026,11,8))") === false);
+t('25 dic 2027 festivo', r("isHabil(new Date(2027,11,25))") === false);
+t('1 ene 2027 festivo', r("isHabil(new Date(2027,0,1))") === false);
+t('isoDate', r("isoDate(new Date(2027,2,5))") === '2027-03-05');
+
+// importes y meses
+t('eur formatea', r("eur(1234.5)") === '1234,50 €');
+t('mes ISO', r("mesKeyPedido({fecha:'2026-12-08T00:00:00'})") === '2026-12');
+t('mes dd/mm/aaaa', r("mesKeyPedido({fecha:'08/12/2026 10:00'})") === '2026-12');
+
+// 4) Backend: acciones con credenciales
+['get_pins', 'set_pin', 'set_fab_pwd', 'set_ajustes', 'set_precios', 'add_cliente', 'set_aviso', 'status', 'update_items'].forEach(a =>
+  t('backend protege ' + a, new RegExp("'" + a + "'").test(back)));
+t('backend tiene copia diaria', /function copiaDiaria/.test(back));
+
+console.log((fallos ? '\n' + fallos + ' FALLO(S), ' : '\n') + ok + ' comprobaciones correctas.');
+process.exit(fallos ? 1 : 0);

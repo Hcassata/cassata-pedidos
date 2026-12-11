@@ -1311,7 +1311,7 @@ function fillResumen(){
   if(panItems.length){
     html+='<div style="font-size:11px;font-weight:700;color:var(--navy-text);letter-spacing:.08em;text-transform:uppercase;padding:10px 0 4px;border-bottom:1px solid var(--border);margin-bottom:4px;">🥐 Bollería</div>';
     panItems.forEach(([key,v])=>{
-      const name=key.replace('PAN|','').split('|')[0];
+      const name=nombreItem(key);
       const tot=v.price>0?(v.qty*v.price).toFixed(2)+' €':'—';
       html+=`<div class="r-line"><span class="r-name">${name}</span><span class="r-qty">×${v.qty}</span><span class="r-price">${tot}</span></div>`;
     });
@@ -1346,6 +1346,8 @@ function animateTotalCount(target){
 // ── SEND ORDER ────────────────────────────────────────────────
 // ── AJUSTES: mínimo, agotados, precios por franquicia ─────────
 window._ajustes=null;
+// Nombre limpio de un artículo a partir de su clave interna ('AUX|nombre|55', 'PAN|nombre|55', 'nombre|25'…)
+function nombreItem(k){ return String(k).replace(/^(AUX|PAN)\|/,'').split('|')[0]; }
 function nombreDeClave(k){ return String(k).replace(/^(AUX|PAN)\|/,'').replace(/\|(55|25)$/,''); }
 function esAgotado(n){ var a=window._ajustes; return !!(a&&a.agotados&&a.agotados.indexOf(n)>-1); }
 async function cargarAjustes(){
@@ -1760,7 +1762,7 @@ function generateCSV(items,heladeria,contacto,telefono,fecha,obs,pedNum,totalAmt
   });
   panItems.forEach(function(x,ri){
     var key=x[0],v=x[1];
-    var name=key.replace('PAN|','').split('|')[0];
+    var name=nombreItem(key);
     var tot=v.price>0?(v.qty*v.price).toFixed(2)+' €':'--';
     var bg=ri%2===0?'#ffffff':'#EEF4FB';
     var checkbox='<td style="-webkit-print-color-adjust:exact;print-color-adjust:exact;padding:2px 5px;text-align:center;background:'+bg+' !important;border-bottom:1px solid #D0DBF0;"><div style="width:16px;height:16px;border:2px solid #1B2D6B;border-radius:3px;display:inline-block;"></div></td>';
@@ -2076,7 +2078,7 @@ function renderMisPedidosInsight(orders){
   orders.forEach(function(o){
     (o.items||[]).forEach(function(it){
       var key = it.key || '';
-      var name = key.replace('AUX|','').replace('PAN|','').split('|')[0];
+      var name = nombreItem(key);
       if (!name) return;
       byProd[name] = (byProd[name]||0) + (it.qty||0);
     });
@@ -2253,7 +2255,7 @@ function showDetail(idx){
   if(panItems.length){
     ihtml+='<div class="cat-header" style="margin:10px 0 6px"><span class="cat-icon">🥐</span><span class="cat-name">Bollería</span></div>';
     panItems.forEach(it=>{
-      const pname=it.key.replace('PAN|','').split('|')[0];
+      const pname=nombreItem(it.key);
       const ptot=it.price>0?(it.qty*it.price).toFixed(2)+' €':'—';
       ihtml+=`<div class="r-line"><span class="r-name">${pname}</span><span class="r-qty">×${it.qty}</span><span class="r-price">${ptot}</span></div>`;
     });
@@ -2305,7 +2307,7 @@ function editPedido(idx) {
   function buildEditRows() {
     return items.map(function(it, i) {
       var key = it.key || '';
-      var name = key.replace('AUX|','').replace('PAN|','').split('|')[0];
+      var name = nombreItem(key);
       var size = key.split('|')[1];
       var fmt = size==='55'?' · 5,5L':size==='25'?' · 2,5L':'';
       var tot = (it.qty * it.price).toFixed(2);
@@ -2614,7 +2616,7 @@ function renderStats() {
     // By producto
     items.forEach(function(it) {
       var key = it.key || '';
-      var name = key.replace('AUX|','').replace('PAN|','').split('|')[0];
+      var name = nombreItem(key);
       var sizeCode = key.split('|')[1];
       var isGrS=['granizado','horchata','agua cebada','leche preparada'].some(function(g){return name.toLowerCase().indexOf(g)>-1;})&&name.toLowerCase().indexOf('polo')<0;var size = sizeCode ? (sizeCode==='55'?' '+(isGrS?'10L':'5,5L'):sizeCode==='25'?' '+(isGrS?'5L':'2,5L'):'') : '';
       var label = name + size;
@@ -2984,7 +2986,7 @@ function showOrderModal(o, canDownload) {
   }
   if(panItems&&panItems.length){
     ihtml+='<div style="font-size:11px;font-weight:700;color:var(--navy-text);letter-spacing:.08em;text-transform:uppercase;padding:10px 0 4px;border-bottom:1px solid var(--border);margin-bottom:4px;">🥐 Bollería</div>';
-    panItems.forEach(function(it){var pname=it.key.replace('PAN|','').split('|')[0];var ptot=it.price>0?(it.qty*it.price).toFixed(2)+' €':'—';ihtml+='<div class="r-line"><span class="r-name">'+pname+'</span><span class="r-qty">×'+it.qty+'</span><span class="r-price">'+ptot+'</span></div>';});
+    panItems.forEach(function(it){var pname=nombreItem(it.key);var ptot=it.price>0?(it.qty*it.price).toFixed(2)+' €':'—';ihtml+='<div class="r-line"><span class="r-name">'+pname+'</span><span class="r-qty">×'+it.qty+'</span><span class="r-price">'+ptot+'</span></div>';});
   }
   if(auxItems.length){
     ihtml+='<div style="font-size:11px;font-weight:700;color:var(--navy-text);letter-spacing:.08em;text-transform:uppercase;padding:10px 0 4px;border-bottom:1px solid var(--border);margin-bottom:4px;">📦 Auxiliares</div>';
@@ -3936,7 +3938,7 @@ function shareWhatsApp() {
   if (auxItems.length) {
     lines.push('*AUXILIARES*');
     auxItems.forEach(function(x){
-      var name = x[0].replace('AUX|','').replace('PAN|','').split('|')[0];
+      var name = nombreItem(x[0]);
       lines.push('• ' + name + ' × ' + x[1].qty);
     });
     lines.push('');
@@ -4322,7 +4324,7 @@ function sendIA() {
     byFranq[hel].importe+=imp;
     if(!byFranq[hel].ultimo||o.createdAt>byFranq[hel].ultimo) byFranq[hel].ultimo=o.createdAt;
     items.forEach(function(it){
-      var name=it.key.replace(/^(PAN|AUX)\|/,'').split('|')[0];
+      var name=nombreItem(it.key);
       if(!byProd[name]) byProd[name]={qty:0,importe:0};
       byProd[name].qty+=it.qty||0;
       byProd[name].importe+=(it.qty||0)*(it.price||0);
@@ -4625,7 +4627,7 @@ function buildExcelCSV(orders, mesLabel) {
     byFranq[hel].importe+=imp;
     items.forEach(function(it){
       var key=it.key||'';
-      var name=key.replace('AUX|','').replace('PAN|','').split('|')[0];
+      var name=nombreItem(key);
       var size=key.split('|')[1];
       var isGrE=['granizado','horchata','agua cebada','leche preparada'].some(function(g){return name.toLowerCase().indexOf(g)>-1;})&&name.toLowerCase().indexOf('polo')<0;var hasSzE=/\d\s*(litro|l)\b/i.test(name);var fmt=hasSzE?'':size==='55'?(isGrE?' · 10L':' · 5,5L'):size==='25'?(isGrE?' · 5L':' · 2,5L'):'';
       var label=name+fmt;
@@ -4742,7 +4744,7 @@ function buildPresentationHTML(orders, mesLabel) {
     byFranq[hel].importe+=imp;
     items.forEach(function(it){
       var key=it.key||'';
-      var name=key.replace('AUX|','').replace('PAN|','').split('|')[0];
+      var name=nombreItem(key);
       var size=key.split('|')[1];
       var isGrX=['granizado','horchata','agua cebada','leche preparada'].some(function(g){return name.toLowerCase().indexOf(g)>-1;})&&name.toLowerCase().indexOf('polo')<0;var fmt=size==='55'?(isGrX?' 10L':' 5,5L'):size==='25'?(isGrX?' 5L':' 2,5L'):'';
       var label=name+fmt;
