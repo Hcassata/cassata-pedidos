@@ -1313,6 +1313,43 @@ function animateTotalCount(target){
 }
 
 // ── SEND ORDER ────────────────────────────────────────────────
+// ── AUTO-ACTUALIZACIÓN ────────────────────────────────────────
+// Compara la fecha de la página cargada (document.lastModified) con la del servidor.
+// Si hay versión nueva: se recarga sola si no hay nada a medias; si no, avisa con un botón.
+(function autoUpdate(){
+  var avisado=false;
+  function libre(){
+    var pin=document.getElementById('pin-overlay'), fo=document.getElementById('fab-overlay');
+    if(fo && fo.classList.contains('open')) return false;
+    if(document.querySelector('body > div[style*="z-index:7"], body > div[style*="z-index:8"]')) return false;
+    if(pin && pin.style.display!=='none') return true;           // pantalla de PIN / Mis pedidos
+    return (typeof step!=='undefined' && step===1 && !getItems().length);
+  }
+  function recargar(){
+    try{ sessionStorage.setItem('cassata_upd', String(Date.now())); }catch(e){}
+    location.replace(location.pathname+'?v='+Date.now());
+  }
+  function banner(){
+    if(avisado) return; avisado=true;
+    var d=document.createElement('div');
+    d.style.cssText='position:fixed;left:12px;right:12px;bottom:84px;z-index:650;background:var(--navy);color:#fff;border-radius:14px;padding:12px 16px;display:flex;align-items:center;gap:12px;justify-content:space-between;box-shadow:0 6px 24px rgba(0,0,0,.3);font-size:14px;';
+    d.innerHTML='<span>🔄 Hay una versión nueva de la app</span><button style="background:var(--gold);color:var(--navy);border:none;border-radius:10px;padding:8px 14px;font-weight:800;cursor:pointer;">Actualizar</button>';
+    d.querySelector('button').onclick=recargar;
+    document.body.appendChild(d);
+  }
+  function comprobar(){
+    fetch(location.pathname+'?c='+Date.now(),{method:'HEAD',cache:'no-store'}).then(function(r){
+      var lm=Date.parse(r.headers.get('last-modified')||''), mine=Date.parse(document.lastModified||'');
+      if(isNaN(lm)||isNaN(mine)||lm-mine<2000) return;
+      var ultimo=0; try{ ultimo=+sessionStorage.getItem('cassata_upd')||0; }catch(e){}
+      if(libre() && Date.now()-ultimo>60000) recargar(); else banner();
+    }).catch(function(){});
+  }
+  setTimeout(comprobar,3000);
+  setInterval(comprobar,5*60*1000);
+  document.addEventListener('visibilitychange',function(){ if(!document.hidden) comprobar(); });
+})();
+
 // ── ENVÍO CON CONFIRMACIÓN REAL ───────────────────────────────
 // El POST sale sin respuesta (no-cors). Para saber si llegó, se consulta la lista
 // de pedidos y se busca el nuestro. Solo si aparece se muestra el éxito y el nº real.
@@ -1400,9 +1437,6 @@ async function sendOrder(){
       if(navigator.sendBeacon){ navigator.sendBeacon(SCRIPT_URL, new Blob([payload],{type:'text/plain'})); }
       else { fetch(SCRIPT_URL,{method:'POST',mode:'no-cors',body:payload}); }
     }catch(e){ try{ fetch(SCRIPT_URL,{method:'POST',mode:'no-cors',body:payload}); }catch(e2){ console.warn(e2); } }
-    if(!prev || prev.payload!==payload){
-      try{var fn=heladeria.replace(/^cassata\s*/i,'');var fc=fecha?new Date(fecha+'T00:00:00').toLocaleDateString('es-ES',{day:'numeric',month:'short'}):'';fetch('https://ntfy.sh/cassata-pedidos-jmgil',{method:'POST',headers:{'Title':'Pedido Cassata '+fn,'Priority':'high','Tags':'icecream'},body:'Entrega: '+fc+(contacto?' · '+contacto:'')});}catch(e){}
-    }
     btn.innerHTML='<span class="btn-spinner"></span>Confirmando…';
     found=await confirmSent(sig,8,3000);
   }

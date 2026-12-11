@@ -116,6 +116,8 @@ Lado fábrica (panel interno):
 - Para cambiar un PIN o la contraseña: Apps Script > Configuración del proyecto > Propiedades del script.
 - Clave de la API de Anthropic: renovada el 11-dic-2026 ("Cassata pedidos v2", sin caducidad, guardada solo en la propiedad `ANTHROPIC_API_KEY`). La antigua ("App1 pedidos") quedó desactivada, no borrada. Los móviles con la versión antigua cacheada no podrán pedir hasta recargar.
 
+**11 dic 2026 (tarde)** — tres mejoras: (1) **auto-actualización** de la app: compara `document.lastModified` con la cabecera Last-Modified del servidor (HEAD); si hay versión nueva se recarga sola cuando no hay nada a medias, o muestra el banner "Actualizar"; comprueba al abrir, cada 5 min y al volver a la app. (2) **Canal de avisos privado**: el aviso al móvil sale solo del servidor, con nombre secreto en la propiedad `NTFY_TOPIC` (versión 34 del despliegue); el cliente ya no publica en ntfy. Hay que suscribirse en la app ntfy al canal nuevo. (3) **Copia diaria** de la hoja "Pedidos Cassata" a Drive (carpeta "Copias Cassata Pedidos", 45 últimas, a las ~3:00, función `copiaDiaria` / `instalarCopiaDiaria`). No cubre la hoja de productos.
+
 ## Deuda técnica conocida y pendiente (aplazada, no abordada todavía)
 
 Acordado con Chemari el 26 de agosto aplazar hasta "que terminara la temporada en octubre" — sigue sin tocarse a fecha de hoy (diciembre), vale la pena preguntarle si quiere abordarlo ya:
