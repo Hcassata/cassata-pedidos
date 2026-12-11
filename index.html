@@ -1357,8 +1357,8 @@ function aplicarPrecios(){
   var cfg=(a&&a.precios&&a.precios[f])||{dto:0,prods:{}}, listas=[PRODUCTOS,AUX,window._PAN||[]], porNombre={};
   listas.forEach(function(L,li){ (L||[]).forEach(function(cat){ (cat.items||[]).forEach(function(it){
     if(!it._o) it._o={p55:it.p55,p25:it.p25,p:it.p};
-    var d=cfg.prods&&cfg.prods[it.n]!==undefined?cfg.prods[it.n]:(cfg.dto||0), k=1-d/100;
-    ['p55','p25','p'].forEach(function(c){ var o=it._o[c]; if(o!==undefined) it[c]=o>0?Math.round(o*k*100)/100:o; });
+    var fx=(cfg.prods&&typeof cfg.prods[it.n]==='object')?cfg.prods[it.n]:{}, k=1-(cfg.dto||0)/100;
+    ['p55','p25','p'].forEach(function(c){ var o=it._o[c]; if(o===undefined) return; it[c]=(fx[c]!==undefined)?fx[c]:(o>0?Math.round(o*k*100)/100:o); });
     porNombre[(li===1?'AUX|':li===2?'PAN|':'')+it.n]=it;
   }); }); });
   Object.keys(qtys).forEach(function(key){
@@ -1400,27 +1400,60 @@ function pintarAjustes(){
    '<div style="font-weight:800;font-size:18px;color:var(--navy-text);margin:20px 0 8px;">🚫 Productos agotados</div>'+
    '<div style="display:flex;gap:8px;"><select id="aj-ag-sel" style="flex:1;'+inp+'">'+opts+'</select><button onclick="ajAddAg()" style="background:var(--navy);color:#fff;border:none;border-radius:10px;padding:8px 14px;font-weight:700;cursor:pointer;">Añadir</button></div>'+
    '<div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px;">'+(A.agotados.length?A.agotados.map(function(n,i){return '<span style="background:#fde8e8;border-radius:16px;padding:5px 10px;font-size:13px;">'+n+' <a href="#" onclick="ajDelAg('+i+');return false;" style="text-decoration:none;color:#E24B4A;">✕</a></span>';}).join(''):'<span style="font-size:13px;color:var(--text-light);">Ninguno</span>')+'</div>'+
-   '<div style="font-weight:800;font-size:18px;color:var(--navy-text);margin:20px 0 8px;">🏷️ Precios por franquicia</div>'+
-   '<div style="font-size:13px;color:var(--text-light);margin-bottom:6px;">Descuento en % sobre la tarifa general (negativo = recargo). Puedes poner uno general y otros por producto.</div>'+
+   '<div style="font-weight:800;font-size:18px;color:var(--navy-text);margin:20px 0 8px;">🏷️ Tarifa de cada cliente</div>'+
+   '<div style="font-size:13px;color:var(--text-light);margin-bottom:6px;">Elige el cliente y escribe su precio en los productos que quieras. Lo que dejes en blanco usa el precio general (con el descuento general, si pones uno). Un cliente nuevo (heladería externa) se crea en la pestaña PINs.</div>'+
    '<select id="aj-franq" onchange="pintarAjustes()" style="width:100%;'+inp+'">'+FRANQ_NOMBRES.map(function(n){return '<option'+(n===f?' selected':'')+'>'+n+'</option>';}).join('')+'</select>'+
-   '<div style="margin-top:8px;">Descuento general: <input id="aj-dto" type="number" step="0.5" value="'+(P.dto||0)+'" onchange="ajSetDto()" style="width:80px;'+inp+'"> %</div>'+
-   '<div style="display:flex;gap:8px;margin-top:8px;"><select id="aj-pr-sel" style="flex:1;'+inp+'">'+opts+'</select><input id="aj-pr-val" type="number" step="0.5" placeholder="%" style="width:70px;'+inp+'"><button onclick="ajAddPr()" style="background:var(--navy);color:#fff;border:none;border-radius:10px;padding:8px 14px;font-weight:700;cursor:pointer;">Añadir</button></div>'+
-   '<div style="margin-top:8px;">'+Object.keys(P.prods||{}).map(function(n){return '<div style="font-size:13px;padding:3px 0;">'+n+': <b>'+P.prods[n]+' %</b> <a href="#" onclick="ajDelPr(&quot;'+n.replace(/"/g,'')+'&quot;);return false;" style="text-decoration:none;color:#E24B4A;">✕</a></div>';}).join('')+'</div>'+
+   '<div style="margin-top:8px;">Descuento general (opcional, negativo = más caro): <input id="aj-dto" type="number" step="0.5" value="'+(P.dto||0)+'" onchange="ajSetDto()" style="width:80px;'+inp+'"> %</div>'+
+   '<input id="aj-buscar" placeholder="Buscar producto…" oninput="ajFiltrar()" style="width:100%;margin-top:10px;'+inp+'">'+
+   '<div id="aj-tabla" style="max-height:420px;overflow:auto;margin-top:6px;border:1px solid var(--border);border-radius:10px;">'+ajFilas(P)+'</div>'+
    '<button onclick="ajGuardar()" style="margin-top:20px;width:100%;background:var(--navy);color:#fff;border:none;border-radius:12px;padding:14px;font-size:16px;font-weight:800;cursor:pointer;">Guardar ajustes</button>'+
    '<div id="aj-msg" style="margin-top:8px;font-size:13px;"></div></div>';
 }
-function ajFranq(){ var f=document.getElementById('aj-franq').value; if(!_ajEd.precios[f]) _ajEd.precios[f]={dto:0,prods:{}}; return _ajEd.precios[f]; }
+function ajFilas(P){
+  var h='';
+  [[PRODUCTOS,''],[AUX,'AUX'],[window._PAN||[],'PAN']].forEach(function(par){ (par[0]||[]).forEach(function(cat){
+    h+='<div style="background:var(--gray);padding:6px 10px;font-weight:700;font-size:13px;">'+cat.cat+'</div>';
+    (cat.items||[]).forEach(function(it){
+      var o=it._o||{p55:it.p55,p25:it.p25,p:it.p}, v=(P.prods&&typeof P.prods[it.n]==='object')?P.prods[it.n]:{}, nm=it.n.replace(/"/g,'&quot;'), ins='';
+      function box(c,lbl,gen){ if(gen===undefined||!(gen>0)) return ''; return '<label style="font-size:12px;margin-left:8px;white-space:nowrap;">'+lbl+' <span style="color:var(--text-light)">('+gen.toFixed(2)+')</span> <input type="number" step="0.01" min="0" value="'+(v[c]===undefined?'':v[c])+'" onchange="ajSetPrecio(this,&quot;'+nm.replace(/&quot;/g,'')+'&quot;,&quot;'+c+'&quot;)" style="width:72px;padding:5px;border:1.5px solid var(--border);border-radius:8px;"></label>'; }
+      if(o.p55!==undefined) ins=box('p55',o.p25>0?'5,5L':'',o.p55)+box('p25','2,5L',o.p25); else ins=box('p','',o.p);
+      if(ins) h+='<div class="aj-fila" data-n="'+nm.toLowerCase()+'" style="padding:6px 10px;border-bottom:1px solid var(--border);font-size:13px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;"><span>'+it.n+'</span><span>'+ins+'</span></div>';
+    });
+  }); });
+  return h;
+}
+function ajFiltrar(){ var q=document.getElementById('aj-buscar').value.toLowerCase(); document.querySelectorAll('.aj-fila').forEach(function(r){ r.style.display=r.getAttribute('data-n').indexOf(q)>-1?'':'none'; }); }
+var _ajDirty={};
+function ajFranq(){ var f=document.getElementById('aj-franq').value; if(!_ajEd.precios[f]) _ajEd.precios[f]={dto:0,prods:{}}; _ajDirty[f]=1; return _ajEd.precios[f]; }
 function ajSync(){ var m=document.getElementById('aj-min'); if(m) _ajEd.minimo=Number(m.value)||0; }
 function ajAddAg(){ ajSync(); var v=document.getElementById('aj-ag-sel').value; if(v&&_ajEd.agotados.indexOf(v)<0) _ajEd.agotados.push(v); pintarAjustes(); }
 function ajDelAg(i){ ajSync(); _ajEd.agotados.splice(i,1); pintarAjustes(); }
 function ajSetDto(){ ajSync(); ajFranq().dto=Number(document.getElementById('aj-dto').value)||0; }
-function ajAddPr(){ ajSync(); var n=document.getElementById('aj-pr-sel').value, v=document.getElementById('aj-pr-val').value; if(!n||v==='') return; ajFranq().prods[n]=Number(v); pintarAjustes(); }
-function ajDelPr(n){ ajSync(); delete ajFranq().prods[n]; pintarAjustes(); }
+function ajSetPrecio(inp,n,c){
+  var P=ajFranq(); if(typeof P.prods[n]!=='object') P.prods[n]={};
+  if(inp.value==='') delete P.prods[n][c]; else P.prods[n][c]=Number(inp.value);
+  if(!Object.keys(P.prods[n]).length) delete P.prods[n];
+}
 async function ajGuardar(){
-  ajSync(); ajSetDto();
+  ajSync(); if(document.getElementById('aj-dto')) ajSetDto();
   var m=document.getElementById('aj-msg'); m.style.color='var(--text-light)'; m.textContent='Guardando…';
-  var r=await srvCall(Object.assign({action:'set_ajustes',ajustes:_ajEd},credFab()),20000);
-  m.style.color=r&&r.ok?'#2e7d32':'#E24B4A'; m.textContent=r&&r.ok?'✅ Guardado. Las franquicias lo verán al abrir la app.':((r&&r.error)||'No se pudo guardar.');
+  var r=await srvCall(Object.assign({action:'set_ajustes',ajustes:{minimo:_ajEd.minimo,agotados:_ajEd.agotados}},credFab()),20000);
+  var ok=!!(r&&r.ok);
+  for(var f in _ajDirty){
+    var P=_ajEd.precios[f]||{dto:0,prods:{}};
+    var body=JSON.stringify(Object.assign({action:'set_precios',franq:f,dto:P.dto||0,prods:P.prods||{}},credFab()));
+    try{ await fetch(SCRIPT_URL,{method:'POST',mode:'no-cors',body:body}); }catch(e){ ok=false; }
+  }
+  if(ok && Object.keys(_ajDirty).length){
+    await new Promise(function(r){setTimeout(r,2500);});
+    var chk=await srvCall(Object.assign({action:'get_ajustes'},credFab()),15000);
+    for(var g in _ajDirty){
+      var want=Object.keys((_ajEd.precios[g]||{}).prods||{}).length, got=chk&&chk.ok&&chk.ajustes.precios[g]?Object.keys(chk.ajustes.precios[g].prods).length:0;
+      if(want!==got) ok=false;
+    }
+  }
+  _ajDirty={};
+  m.style.color=ok?'#2e7d32':'#E24B4A'; m.textContent=ok?'✅ Guardado. Las franquicias lo verán al abrir la app.':'No se pudo guardar del todo. Vuelve a abrir Ajustes y revisa.';
 }
 
 // panel de fábrica: Facturación mensual
@@ -1482,6 +1515,17 @@ function avisoEstados(orders){
 }
 
 // ── ACCESOS: PIN Y CONTRASEÑA (solo fábrica) ─────────────────
+async function cargarClientes(){
+  var r=await srvCall(Object.assign({action:'get_pins'},credFab()),15000);
+  if(r&&r.ok) Object.keys(r.pins).forEach(function(n){ if(FRANQ_NOMBRES.indexOf(n)<0) FRANQ_NOMBRES.push(n); });
+  window._clientesCargados=!!(r&&r.ok);
+}
+async function addCliente(){
+  var m=document.getElementById('acc-msg'), n=document.getElementById('nc-nombre').value.trim(), p=document.getElementById('nc-pin').value.trim();
+  var r=await srvCall(Object.assign({action:'add_cliente',nombre:n,pin:p},credFab()),15000);
+  if(r&&r.ok){ if(FRANQ_NOMBRES.indexOf(n)<0) FRANQ_NOMBRES.push(n); await renderAccesos(); document.getElementById('acc-msg').style.color='#2e7d32'; document.getElementById('acc-msg').textContent='✅ Cliente creado. Dale su PIN; ya puede entrar y pedir.'; }
+  else { m.style.color='#E24B4A'; m.textContent=(r&&r.error)||'No se pudo crear.'; }
+}
 async function renderAccesos(){
   var box=document.getElementById('fab-accesos'); if(!box) return;
   box.innerHTML='<div style="margin-top:18px;font-weight:800;color:var(--navy-text);">🔐 Accesos</div><div style="font-size:13px;color:var(--text-light);">Cargando…</div>';
@@ -1494,6 +1538,7 @@ async function renderAccesos(){
       '<button onclick="guardarPin('+i+')" style="background:var(--navy);color:#fff;border:none;border-radius:10px;padding:8px 12px;font-weight:700;cursor:pointer;">Guardar</button></div>'; }).join('')+
     '<div style="margin-top:14px;display:flex;gap:8px;"><input id="nuevo-fab" type="password" placeholder="Nueva contraseña de fábrica (mín. 8)" style="flex:1;'+inp+'">'+
     '<button onclick="guardarFabPwd()" style="background:var(--navy);color:#fff;border:none;border-radius:10px;padding:8px 12px;font-weight:700;cursor:pointer;">Cambiar</button></div>'+
+    '<div style="margin-top:16px;font-weight:700;">➕ Cliente nuevo (heladería externa)</div><div style="display:flex;gap:8px;margin-top:6px;"><input id="nc-nombre" placeholder="Nombre" style="flex:1;'+inp+'"><input id="nc-pin" placeholder="PIN" maxlength="4" inputmode="numeric" style="width:70px;text-align:center;'+inp+'"><button onclick="addCliente()" style="background:var(--navy);color:#fff;border:none;border-radius:10px;padding:8px 12px;font-weight:700;cursor:pointer;">Crear</button></div>'+
     '<div id="acc-msg" style="font-size:13px;margin-top:8px;"></div>';
 }
 async function guardarPin(i){
@@ -2086,6 +2131,7 @@ function updateBadge(){
 
 async function fabTab(t){
   _fabCurTab = t;
+  if(!window._clientesCargados) await cargarClientes();
   ['list','stats','franq','informe','mapa','ia','avisos','fact','ajustes'].forEach(function(p){
     var el=document.getElementById('fab-panel-'+p); if(el) el.style.display=t===p?'':'none';
     var tb=document.getElementById('ftab-'+p); if(tb) tb.classList.toggle('active',t===p);

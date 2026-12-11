@@ -49,7 +49,7 @@ function getNextOrderNumber(heladeria) {
   var ss    = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ss.getSheetByName(SHEET_NAME);
   var rows  = sheet.getDataRange().getValues();
-  var code  = FRANQ_CODES[heladeria] || 'PED';
+  var code  = FRANQ_CODES[heladeria] || (String(heladeria).replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'PED');
   var max   = 0;
   for (var i = 1; i < rows.length; i++) {
     var id = String(rows[i][0]);
@@ -115,6 +115,10 @@ function dispatch(data) {
   if (action === 'get_ajustes') {
     if (!who) return denied();
     return getAjustes(who);
+  }
+  if (action === 'add_cliente' || action === 'set_precios') {
+    if (!(who && who.role === 'fab')) return denied();
+    return action === 'add_cliente' ? addCliente(data) : setPrecios(data);
   }
   if (action === 'set_ajustes') {
     if (!(who && who.role === 'fab')) return denied();
@@ -498,25 +502,69 @@ function leerAjustes() {
 }
 function getAjustes(who) {
   var a = leerAjustes();
-  if (who.role === 'franq') {
-    var p = {}; if (a.precios[who.nombre]) p[who.nombre] = a.precios[who.nombre];
-    a.precios = p;
-  }
+  a.precios = leerPrecios(who.role === 'franq' ? who.nombre : '');
   return jsonResp({ ok: true, ajustes: a });
+}
+// Tarifas por cliente: hoja "Precios" (Cliente | Producto | p55 | p25 | p). Producto "*" = descuento % general.
+function preciosSheet() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet(), sh = ss.getSheetByName('Precios');
+  if (!sh) { sh = ss.insertSheet('Precios'); sh.appendRow(['Cliente', 'Producto', 'Precio 5,5L / unidad', 'Precio 2,5L', 'Precio']); }
+  return sh;
+}
+function leerPrecios(solo) {
+  var rows = preciosSheet().getDataRange().getValues(), out = {};
+  for (var i = 1; i < rows.length; i++) {
+    var f = String(rows[i][0]), n = String(rows[i][1]);
+    if (!f || (solo && f !== solo)) continue;
+    if (!out[f]) out[f] = { dto: 0, prods: {} };
+    if (n === '*') { out[f].dto = Number(rows[i][2]) || 0; continue; }
+    var o = {};
+    if (rows[i][2] !== '') o.p55 = Number(rows[i][2]);
+    if (rows[i][3] !== '') o.p25 = Number(rows[i][3]);
+    if (rows[i][4] !== '') o.p = Number(rows[i][4]);
+    out[f].prods[n] = o;
+  }
+  return out;
+}
+function setPrecios(data) {
+  var f = String(data.franq || '').slice(0, 60);
+  var m = pinsMap(), existe = false;
+  Object.keys(m).forEach(function(p) { if (m[p] === f) existe = true; });
+  if (!existe) return jsonResp({ ok: false, error: 'Cliente desconocido' });
+  var sh = preciosSheet(), rows = sh.getDataRange().getValues();
+  for (var i = rows.length - 1; i >= 1; i--) if (String(rows[i][0]) === f) sh.deleteRow(i + 1);
+  var nuevas = [], num = function(v) { v = Number(v); return (isNaN(v) || v < 0) ? '' : Math.round(v * 100) / 100; };
+  var dto = Math.min(90, Math.max(-50, Number(data.dto) || 0));
+  if (dto) nuevas.push([f, '*', dto, '', '']);
+  var pr = data.prods || {};
+  Object.keys(pr).slice(0, 600).forEach(function(n) {
+    var v = pr[n] || {};
+    if (v.p55 === undefined && v.p25 === undefined && v.p === undefined) return;
+    nuevas.push([f, String(n).slice(0, 120), v.p55 === undefined ? '' : num(v.p55), v.p25 === undefined ? '' : num(v.p25), v.p === undefined ? '' : num(v.p)]);
+  });
+  if (nuevas.length) {
+    var r0 = sh.getLastRow() + 1;
+    sh.getRange(r0, 1, nuevas.length, 5).setValues(nuevas);
+  }
+  return jsonResp({ ok: true, filas: nuevas.length });
+}
+function addCliente(data) {
+  var nombre = String(data.nombre || '').trim().slice(0, 40), pin = String(data.pin || '');
+  if (nombre.length < 2) return jsonResp({ ok: false, error: 'Pon un nombre' });
+  if (!/^d{4}$/.test(pin)) return jsonResp({ ok: false, error: 'El PIN debe tener 4 cifras' });
+  var m = pinsMap();
+  if (m[pin]) return jsonResp({ ok: false, error: 'Ese PIN ya lo usa otro cliente' });
+  var existe = false;
+  Object.keys(m).forEach(function(p) { if (m[p].toLowerCase() === nombre.toLowerCase()) existe = true; });
+  if (existe) return jsonResp({ ok: false, error: 'Ya existe un cliente con ese nombre' });
+  m[pin] = nombre;
+  PropertiesService.getScriptProperties().setProperty('PINS_JSON', JSON.stringify(m));
+  return jsonResp({ ok: true });
 }
 function setAjustes(data) {
   var a = data.ajustes || {}, out = { minimo: 0, agotados: [], precios: {} };
   out.minimo = Math.max(0, Number(a.minimo) || 0);
   (a.agotados || []).slice(0, 200).forEach(function(n) { out.agotados.push(String(n).slice(0, 120)); });
-  var pr = a.precios || {};
-  Object.keys(pr).slice(0, 20).forEach(function(f) {
-    var dto = Math.min(90, Math.max(-50, Number(pr[f].dto) || 0)), prods = {};
-    Object.keys(pr[f].prods || {}).slice(0, 300).forEach(function(n) {
-      var v = Number(pr[f].prods[n]);
-      if (!isNaN(v)) prods[String(n).slice(0, 120)] = Math.min(90, Math.max(-50, v));
-    });
-    out.precios[String(f).slice(0, 60)] = { dto: dto, prods: prods };
-  });
   var txt = JSON.stringify(out);
   if (txt.length > 8500) return jsonResp({ ok: false, error: 'Demasiados ajustes' });
   PropertiesService.getScriptProperties().setProperty('AJUSTES_JSON', txt);
