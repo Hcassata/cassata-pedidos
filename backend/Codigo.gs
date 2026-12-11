@@ -324,11 +324,16 @@ function getAvisosSheet() {
   var sheet = ss.getSheetByName(AVISOS_SHEET);
   if (!sheet) {
     sheet = ss.insertSheet(AVISOS_SHEET);
-    sheet.appendRow(['ID', 'Mensaje', 'Franquicias', 'Activo', 'Creado']);
+    sheet.appendRow(['ID', 'Mensaje', 'Franquicias', 'Activo', 'Creado', 'Desde', 'Hasta']);
   }
   return sheet;
 }
 
+function avisoFecha(v) {
+  if (!v) return '';
+  if (Object.prototype.toString.call(v) === '[object Date]') return Utilities.formatDate(v, 'Europe/Madrid', 'yyyy-MM-dd');
+  return String(v).slice(0, 10);
+}
 function getAvisos(data) {
   var sheet = getAvisosSheet();
   var rows = sheet.getDataRange().getValues();
@@ -340,7 +345,14 @@ function getAvisos(data) {
     if (activo !== true && activo !== 'TRUE' && activo !== 'true') continue;
     var franqs = String(r[2] || '');
     if (franquicia && franqs !== 'Todas' && franqs.indexOf(franquicia) === -1) continue;
-    avisos.push({ id: r[0], mensaje: r[1], franquicias: r[2], creado: r[4] });
+    var desde = avisoFecha(r[5]), hasta = avisoFecha(r[6]);
+    // Las franquicias solo ven los avisos dentro de su fecha; fábrica los ve todos (con sus fechas)
+    if (franquicia) {
+      var hoy = Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd');
+      if (desde && hoy < desde) continue;
+      if (hasta && hoy > hasta) continue;
+    }
+    avisos.push({ id: r[0], mensaje: r[1], franquicias: r[2], creado: r[4], desde: desde, hasta: hasta });
   }
   return jsonResp({ ok: true, avisos: avisos });
 }
@@ -351,7 +363,11 @@ function setAviso(data) {
   var id = 'AV-' + new Date().getTime();
   var now = Utilities.formatDate(new Date(), 'Europe/Madrid', 'dd/MM/yyyy HH:mm');
   var franquicias = data.franquicias || 'Todas';
-  sheet.appendRow([id, data.mensaje, franquicias, true, now]);
+  var re = /^d{4}-d{2}-d{2}$/;
+  var desde = re.test(String(data.desde || '')) ? data.desde : '', hasta = re.test(String(data.hasta || '')) ? data.hasta : '';
+  sheet.appendRow([id, data.mensaje, franquicias, true, now, '', '']);
+  var last = sheet.getLastRow();
+  sheet.getRange(last, 6, 1, 2).setNumberFormat('@').setValues([[desde, hasta]]);
   return jsonResp({ ok: true, id: id });
 }
 

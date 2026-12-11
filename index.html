@@ -3236,6 +3236,12 @@ function getAllProductNames() {
   return names.sort(function(a,b){ return a.localeCompare(b,'es'); });
 }
 
+function avisoEstadoFecha(a){
+  var hoy=isoDate(new Date());
+  if(a.desde && hoy<a.desde) return ' (programado)';
+  if(a.hasta && hoy>a.hasta) return ' (caducado, ya no se ve)';
+  return ' (visible ahora)';
+}
 async function renderAvisosPanel() {
   var el = document.getElementById('fab-panel-avisos');
   if (!el) return;
@@ -3252,7 +3258,7 @@ async function renderAvisosPanel() {
     var listHtml = avisos.length ? avisos.map(function(a){
       return '<div class="order-card" style="cursor:default;">'+
         '<div class="order-card-top"><span class="order-heladeria">'+String(a.mensaje||'').replace(/</g,'&lt;')+'</span></div>'+
-        '<div class="order-meta">🎯 '+String(a.franquicias||'Todas')+' · 🕒 '+String(a.creado||'')+'</div>'+
+        '<div class="order-meta">🎯 '+String(a.franquicias||'Todas')+' · 🕒 '+String(a.creado||'')+(a.desde||a.hasta?' · 📅 '+(a.desde?'desde '+fmtDate(a.desde):'')+(a.hasta?' hasta '+fmtDate(a.hasta):'')+avisoEstadoFecha(a):'')+'</div>'+
         '<button class="aviso-quitar-btn" data-id="'+a.id+'" style="margin-top:8px;padding:8px 16px;background:#fff;border:1.5px solid var(--navy);color:var(--navy-text);border-radius:10px;font-family:Barlow Condensed,sans-serif;font-size:14px;font-weight:700;cursor:pointer;">Quitar</button>'+
         '</div>';
     }).join('') : '<div class="empty-msg"><div class="empty-icon">🔔</div>No hay avisos activos ahora mismo.</div>';
@@ -3269,6 +3275,7 @@ async function renderAvisosPanel() {
       '<textarea id="aviso-msg" placeholder="Ej: 2x1 en Turrón de Jijona este mes…" style="width:100%;min-height:70px;padding:10px;border:1.5px solid var(--border);border-radius:10px;font-family:inherit;font-size:14px;resize:vertical;box-sizing:border-box;"></textarea>'+
       '<div style="margin:10px 0;"><label style="display:flex;align-items:center;gap:6px;font-size:14px;font-weight:700;color:var(--navy-text);"><input type="checkbox" id="aviso-todas-chk" checked> Todas las franquicias</label>'+
       '<div id="aviso-franq-list" style="display:none;padding-left:22px;margin-top:6px;">'+franqOptions+'</div></div>'+
+      '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;font-size:13px;color:var(--navy-text);"><label>Publicar desde (opcional)<br><input type="date" id="aviso-desde" style="padding:8px;border:1.5px solid var(--border);border-radius:8px;"></label><label>Se quita solo después del (opcional)<br><input type="date" id="aviso-hasta" style="padding:8px;border:1.5px solid var(--border);border-radius:8px;"></label></div>'+
       '<button id="aviso-publicar-btn" style="padding:12px 24px;background:var(--navy);color:#fff;border:none;border-radius:12px;font-family:Barlow Condensed,sans-serif;font-size:15px;font-weight:800;cursor:pointer;">Publicar aviso</button>'+
       '<div id="aviso-err" style="color:#c0392b;font-size:13px;margin-top:8px;"></div>'+
       '</div>'+
@@ -3303,9 +3310,11 @@ async function renderAvisosPanel() {
         if (!checked.length) { errEl.textContent = 'Elige al menos una franquicia, o marca "Todas".'; return; }
         franquicias = checked.join(', ');
       }
+      var desde = document.getElementById('aviso-desde').value, hasta = document.getElementById('aviso-hasta').value;
+      if (desde && hasta && hasta < desde) { errEl.textContent = 'La fecha final es anterior a la de inicio.'; return; }
       this.disabled = true; this.textContent = 'Publicando…';
       var btn = this;
-      avisosCall({ action:'set_aviso', mensaje: msg, franquicias: franquicias }, function(){
+      avisosCall({ action:'set_aviso', mensaje: msg, franquicias: franquicias, desde: desde, hasta: hasta }, function(){
         renderAvisosPanel();
       }, function(){
         btn.disabled = false; btn.textContent = 'Publicar aviso';
