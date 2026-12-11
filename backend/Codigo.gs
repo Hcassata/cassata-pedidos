@@ -1,3 +1,4 @@
+// BACKEND v2 (seguridad por PIN/contraseña, modo gradual). Basado en la copia de seguridad del 11-dic-2026.
 // COPIA DE SEGURIDAD del backend (Google Apps Script vinculado a la hoja "Pedidos Cassata").
 // Copia a 11-dic-2026. El original vive en Sheets > Extensiones > Apps Script.
 // Apps Script NO se despliega desde git: cualquier cambio se pega allí y se publica como nueva versión del despliegue (misma URL).
@@ -6,7 +7,33 @@
 const SHEET_NAME = 'Pedidos Cassata';
 const EMAIL_TO   = 'jmgil@heladeriascassata.es';
 const NTFY_TOPIC = 'cassata-pedidos-jmgil';
-const ANTHROPIC_API_KEY = '<<CLAVE-NO-SE-GUARDA-EN-GIT>>';
+// ── SECRETOS: viven en Propiedades del script (Configuración del proyecto > Propiedades del script), NUNCA en git ──
+//   ANTHROPIC_API_KEY = la clave de la API (nueva)
+//   FAB_PWD           = contraseña del panel de fábrica
+//   PINS_JSON         = {"1100":"Cassata Petrer","3300":"Cassata Elda",...}
+//   ENFORCE           = "1" para exigir PIN/contraseña; vacío = modo compatible (todo abierto como antes)
+// Se rellenan una sola vez ejecutando configurarUnaVez() (ver más abajo).
+function prop(k){ return PropertiesService.getScriptProperties().getProperty(k) || ''; }
+function enforce(){ return prop('ENFORCE') === '1'; }
+function pinsMap(){ try { return JSON.parse(prop('PINS_JSON') || '{}'); } catch(e) { return {}; } }
+// Quién llama: {role:'fab'} | {role:'franq', nombre:'Cassata Petrer'} | null
+function whoAmI(data) {
+  var pw = prop('FAB_PWD');
+  if (pw && data && data.fab && String(data.fab) === pw) return { role: 'fab' };
+  var nombre = data && data.pin ? pinsMap()[String(data.pin)] : null;
+  if (nombre) return { role: 'franq', nombre: nombre };
+  return null;
+}
+function denied() { return jsonResp({ ok: false, error: 'No autorizado', code: 'AUTH' }); }
+// Pone los secretos. Edita los valores, ejecútala UNA vez desde el editor y luego BORRA los valores del código.
+function configurarUnaVez() {
+  var props = PropertiesService.getScriptProperties();
+  props.setProperties({
+    FAB_PWD: 'PON_AQUI_LA_CONTRASEÑA_DE_FABRICA',
+    PINS_JSON: JSON.stringify({ '1100':'Cassata Petrer','3300':'Cassata Elda','4400':'Cassata Alicante PAU5','5500':'Cassata Villena','6600':'Cassata Toledo','7700':'Mismico Caudete','0000':'Otra franquicia' })
+    // ANTHROPIC_API_KEY: añádela a mano en Propiedades del script (no la escribas aquí)
+  }, false);
+}
 
 var FRANQ_CODES = {
   'Cassata Elda':          'ELD',
@@ -14,6 +41,7 @@ var FRANQ_CODES = {
   'Cassata Villena':       'VIL',
   'Cassata Alicante PAU5': 'PAU',
   'Cassata Toledo':        'TOL',
+  'Mismico Caudete':       'MIS',
   'Otra franquicia':       'OTR'
 };
 
@@ -73,16 +101,43 @@ function doPost(e) {
 
 function dispatch(data) {
   var action = data.action || 'save';
-  if (action === 'save')         return saveOrder(data);
-  if (action === 'save_with_id') return saveOrderWithId(data);
-  if (action === 'update_items') return updateItems(data);
-  if (action === 'ai_chat')      return aiChat(data);
-  if (action === 'list')         return listOrders(data ? data.limit : null, data ? data.status : null);
-  if (action === 'status')       return updateStatus(data);
-  if (action === 'get_avisos') return getAvisos(data);
-  if (action === 'set_aviso') return setAviso(data);
-  if (action === 'clear_aviso') return clearAviso(data);
-  if (action === 'set_receipt') return setReceipt(data);
+  var who = whoAmI(data);
+  var strict = enforce();
+  // Comprobación de credenciales (sirve para el login de fábrica y de franquicia)
+  if (action === 'auth_check') return jsonResp(who ? { ok: true, role: who.role, nombre: who.nombre || '' } : { ok: false, code: 'AUTH' });
+  if (action === 'save' || action === 'save_with_id') {
+    if (strict) {
+      if (!who) return denied();
+      if (who.role === 'franq' && who.nombre !== data.heladeria) return denied();
+    }
+    return action === 'save' ? saveOrder(data) : saveOrderWithId(data);
+  }
+  if (action === 'list') {
+    if (who && who.role === 'franq') return listOrders(data.limit, data.status, who.nombre);
+    if (strict && !(who && who.role === 'fab')) return denied();
+    return listOrders(data.limit, data.status, null);
+  }
+  if (action === 'get_avisos') {
+    if (strict && !who) return denied();
+    if (who && who.role === 'franq') data.franquicia = who.nombre;
+    return getAvisos(data);
+  }
+  if (action === 'ai_chat') {
+    if (strict && !who) return denied();
+    return aiChat(data);
+  }
+  if (action === 'set_receipt') {
+    if (strict && !who) return denied();
+    return setReceipt(data, who);
+  }
+  // Solo fábrica
+  if (action === 'update_items' || action === 'status' || action === 'set_aviso' || action === 'clear_aviso') {
+    if (strict && !(who && who.role === 'fab')) return denied();
+    if (action === 'update_items') return updateItems(data);
+    if (action === 'status')       return updateStatus(data);
+    if (action === 'set_aviso')    return setAviso(data);
+    return clearAviso(data);
+  }
   return jsonResp({ ok: false, error: 'Unknown action: ' + action });
 }
 
@@ -168,7 +223,7 @@ function sendEmailAndNtfy(data, now, id) {
   } catch(ex) {}
 }
 
-function listOrders(limit, status) {
+function listOrders(limit, status, soloFranquicia) {
   var ss    = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ss.getSheetByName(SHEET_NAME);
   var rows  = sheet.getDataRange().getValues();
@@ -181,6 +236,7 @@ function listOrders(limit, status) {
   for (var i = rows.length - 1; i >= 1; i--) {
     if (maxRows > 0 && count >= maxRows) break;
     var r = rows[i];
+    if (soloFranquicia && r[2] !== soloFranquicia) continue;
     var st = r[9];
     if (activeOnly && st !== 'Pendiente' && st !== 'En preparación') continue;
     var items = [];
@@ -229,7 +285,7 @@ function aiChat(data) {
       method: 'post',
       contentType: 'application/json',
       headers: {
-        'x-api-key': ANTHROPIC_API_KEY,
+        'x-api-key': prop('ANTHROPIC_API_KEY'),
         'anthropic-version': '2023-06-01'
       },
       payload: JSON.stringify({
@@ -300,13 +356,14 @@ function clearAviso(data) {
 }
 
 
-function setReceipt(data) {
+function setReceipt(data, who) {
   if (!data.id) return jsonResp({ ok: false, error: 'Id requerido' });
   var ss    = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ss.getSheetByName(SHEET_NAME);
   var rows  = sheet.getDataRange().getValues();
   for (var i = rows.length - 1; i >= 1; i--) {
     if (rows[i][0] === data.id) {
+      if (who && who.role === 'franq' && rows[i][2] !== who.nombre) return denied();
       var now = Utilities.formatDate(new Date(), 'Europe/Madrid', 'dd/MM/yyyy HH:mm');
       var payload = { items: data.items || [], fecha: now };
       sheet.getRange(i+1, 13).setValue(JSON.stringify(payload));
