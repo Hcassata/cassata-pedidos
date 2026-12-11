@@ -29,5 +29,6 @@ Para el historial detallado de todo lo construido y arreglado hasta ahora (chang
 ## Forma de trabajar
 
 - Durante la temporada lo primero es la **estabilidad**: cambios de bajo riesgo y solo en el frontend, salvo errores graves.
+- Antes de subir ejecuta `node tests/check.js` (pruebas automáticas, tardan 1 s).
 - Prueba cada cambio en la web real (`?v=N` para forzar caché nueva) antes de darlo por bueno y borra los datos de prueba que crees.
 - Chemari no es programador. Explica en lenguaje llano.
