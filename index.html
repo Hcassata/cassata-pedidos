@@ -44,6 +44,7 @@ body[data-theme="dark"] [style*="background:#F7F9FC"],
 body[data-theme="dark"] [style*="background:#E8EDF8"] { background:var(--gray) !important; }
 body[data-theme="dark"] [style*="color:#1B2D6B"] { color:var(--navy-text) !important; }
 body[data-theme="dark"] input, body[data-theme="dark"] select, body[data-theme="dark"] textarea { background:var(--white); color:var(--text); border-color:var(--border); }
+.product-name[data-ico]::before{content:attr(data-ico);display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;background:var(--gray);margin-right:8px;font-size:17px;vertical-align:middle;}
 body[data-theme="dark"] table, body[data-theme="dark"] td, body[data-theme="dark"] th { color:var(--text); }
 *{box-sizing:border-box;margin:0;padding:0;}
 body{font-family:"Barlow",sans-serif;background:var(--cream);color:var(--text);min-height:100vh;}
@@ -1383,6 +1384,23 @@ setInterval(vaciarCola,45000);
 (function(){ function barra(){ var on=navigator.onLine!==false, b=document.getElementById('off-bar'); if(on){ if(b) b.remove(); return; } if(b) return; b=document.createElement('div'); b.id='off-bar'; b.style.cssText='position:fixed;top:0;left:0;right:0;z-index:900;background:#92400E;color:#fff;text-align:center;font-size:13px;padding:5px;'; b.textContent='📵 Sin conexión · puedes preparar el pedido y se enviará al volver la cobertura'; document.body.appendChild(b); }
   window.addEventListener('online',barra); window.addEventListener('offline',barra); window.addEventListener('load',barra); })();
 
+// ── ICONOS DE PRODUCTO (por palabra clave; si no hay, el de la sección) ──
+var ICONOS=[
+  [/granizado.*(limon|limón|mojito)|sorbete.*lim/i,'🍋'],[/fresa|fresitas/i,'🍓'],[/frambuesa/i,'🫐'],[/mandarina|naranja/i,'🍊'],[/mango/i,'🥭'],[/manzana|strudel/i,'🍎'],
+  [/plátano|platano|banana/i,'🍌'],[/coco/i,'🥥'],[/pistacho/i,'🌰'],[/avellana|nueces|turr[oó]n/i,'🌰'],[/caf[eé]/i,'☕'],[/horchata|chufa|agua cebada|leche/i,'🥛'],
+  [/chocolate|nutella|brownie|trufa|kinder|snickers|roche|straciatella|chocomenta|oreo|lotus|galleta|cookies/i,'🍫'],[/vainilla|nata|crema|mantecado|dulce de leche/i,'🍦'],
+  [/tarta|cheesecake|cake|tiramis[uú]|cassata italiana/i,'🍰'],[/yogurt/i,'🥣'],[/pasas|tutti|happy hippo|paleta/i,'🍧'],[/granizado/i,'🧊'],
+  [/barquillo|cono|fundas/i,'🍦'],[/vaso/i,'🥤'],[/tarrina|tapa/i,'🍨'],[/porex|corcho/i,'📦'],[/servillet/i,'🧻'],[/cuchar|paleta inox|canutillo/i,'🥄'],
+  [/az[uú]car/i,'🍬'],[/chaquetilla/i,'🥼'],[/delantal/i,'👔'],[/gorra/i,'🧢'],[/soporte|pegatina/i,'🏷️']
+];
+function iconoDe(nombre,def){ for(var i=0;i<ICONOS.length;i++){ if(ICONOS[i][0].test(nombre)) return ICONOS[i][1]; } return def; }
+function pintarIconos(){
+  [['product-list','🍦'],['aux-list','📦'],['pan-list','🥐']].forEach(function(p){
+    var c=document.getElementById(p[0]); if(!c) return;
+    c.querySelectorAll('.product-name').forEach(function(n){ if(!n.getAttribute('data-ico')) n.setAttribute('data-ico',iconoDe(n.textContent.trim(),p[1])); });
+  });
+}
+
 // ── AJUSTES: mínimo, agotados, precios por franquicia ─────────
 window._ajustes=null;
 // Nombre limpio de un artículo a partir de su clave interna ('AUX|nombre|55', 'PAN|nombre|55', 'nombre|25'…)
@@ -1414,6 +1432,7 @@ function aplicarPrecios(){
   buildAll=function(){
     try{ aplicarPrecios(); }catch(e){}
     orig();
+    try{ pintarIconos(); }catch(e){}
     try{ document.querySelectorAll('.product-row').forEach(function(row){
       var n=row.querySelector('.product-name'); if(!n||!esAgotado(n.textContent.trim())) return;
       row.style.opacity='.5'; n.insertAdjacentHTML('beforeend',' <b style="color:#E24B4A;font-size:11px;">AGOTADO</b>');
