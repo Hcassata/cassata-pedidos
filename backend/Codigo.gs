@@ -25,13 +25,12 @@ function whoAmI(data) {
   return null;
 }
 function denied() { return jsonResp({ ok: false, error: 'No autorizado', code: 'AUTH' }); }
-// Pone los secretos. Edita los valores, ejecútala UNA vez desde el editor y luego BORRA los valores del código.
+// Pone la tabla de PIN (una vez). FAB_PWD y ANTHROPIC_API_KEY se añaden a mano en Propiedades del script.
 function configurarUnaVez() {
   var props = PropertiesService.getScriptProperties();
   props.setProperties({
-    FAB_PWD: 'PON_AQUI_LA_CONTRASEÑA_DE_FABRICA',
     PINS_JSON: JSON.stringify({ '1100':'Cassata Petrer','3300':'Cassata Elda','4400':'Cassata Alicante PAU5','5500':'Cassata Villena','6600':'Cassata Toledo','7700':'Mismico Caudete','0000':'Otra franquicia' })
-    // ANTHROPIC_API_KEY: añádela a mano en Propiedades del script (no la escribas aquí)
+
   }, false);
 }
 
