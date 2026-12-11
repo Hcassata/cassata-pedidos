@@ -1394,7 +1394,7 @@ function ultimoPedido(){
   return L.reduce(function(a,b){ return (Date.parse(b.createdAt)||0)>(Date.parse(a.createdAt)||0)?b:a; });
 }
 function precioActualDe(key){
-  var m=key.match(/^((?:AUX||PAN|)?.*?)|(55|25)$/); if(!m) return null;
+  var m=key.match(/^((?:AUX\||PAN\|)?.*?)\|(55|25)$/); if(!m) return null;
   var listas=[PRODUCTOS,AUX,window._PAN||[]];
   for(var li=0;li<3;li++){ var L=listas[li]||[]; for(var c=0;c<L.length;c++){ var its=L[c].items||[]; for(var i=0;i<its.length;i++){
     var it=its[i], pre=li===1?'AUX|':li===2?'PAN|':'';
