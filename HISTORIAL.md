@@ -105,6 +105,8 @@ Lado fábrica (panel interno):
 
 **11 dic 2026** — botón 🖨️ Imprimir en el detalle de pedido del panel de fábrica: abre el diálogo de impresión directo (iframe oculto, `printHTML`) con la misma hoja que Descargar Excel, sin pasar por descarga. Pendiente de confirmar el aspecto impreso con un pedido real.
 
+**11 dic 2026** — (PC) tecla Esc = un paso atrás (ventana abierta → asistente → calendario → detalle/panel de fábrica → paso anterior del pedido). Panel de fábrica: casilla "Recordar en este equipo" (marcada por defecto) guarda un flag `cassata_fab_ok` en localStorage y entra sin pedir clave; no guarda la contraseña.
+
 ## Deuda técnica conocida y pendiente (aplazada, no abordada todavía)
 
 Acordado con Chemari el 26 de agosto aplazar hasta "que terminara la temporada en octubre" — sigue sin tocarse a fecha de hoy (diciembre), vale la pena preguntarle si quiere abordarlo ya:

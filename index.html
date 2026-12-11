@@ -728,6 +728,7 @@ body[data-theme="dark"] .theme-toggle{ background:rgba(30,39,73,.9); border-colo
           <h2>Acceso fábrica</h2>
           <p>Solo para uso interno de Mundaka Helados.</p>
           <input type="password" id="fab-pwd" placeholder="Contraseña…" onkeydown="if(event.key==='Enter')fabLogin()">
+          <label style="display:flex;align-items:center;justify-content:center;gap:8px;margin-top:12px;font-size:14px;color:var(--text-mid);cursor:pointer;"><input type="checkbox" id="fab-remember" checked style="width:18px;height:18px;"> Recordar en este equipo</label>
           <button onclick="fabLogin()" style="display:block;margin:12px auto 0;padding:12px 32px;background:var(--navy);color:#fff;border:none;border-radius:12px;font-family:Barlow Condensed,sans-serif;font-size:17px;font-weight:800;cursor:pointer;text-transform:uppercase;">Entrar</button>
           <div class="login-err" id="fab-err"></div>
         </div>
@@ -1605,13 +1606,43 @@ let fabListMode='activos'; // 'activos' | 'historico' — which view the Pedidos
 let fabHistFranq='';
 let fabHistMes='';
 
-function openFab(){ document.getElementById('fab-overlay').classList.add('open'); if(fabLoggedIn) fabRefresh(); else fabTab('list'); }
+function openFab(){
+  document.getElementById('fab-overlay').classList.add('open');
+  var recordado=false; try{ recordado = localStorage.getItem('cassata_fab_ok')==='1'; }catch(e){}
+  if(!fabLoggedIn && recordado){ document.getElementById('fab-pwd').value=FAB_PWD; fabLogin(); return; }
+  if(fabLoggedIn) fabRefresh(); else fabTab('list');
+}
+// Esc = un paso atrás (solo teclado de PC): ventana abierta > asistente > calendario > panel fábrica > pasos del pedido
+document.addEventListener('keydown', function(e){
+  if (e.key !== 'Escape' || e.defaultPrevented) return;
+  var skip = {'ai-modal':1,'fab-overlay':1,'pin-overlay':1,'cal-overlay':1};
+  for (var i=document.body.children.length-1; i>=0; i--) {
+    var el = document.body.children[i], st = el.style;
+    if (!el.id || !skip[el.id]) {
+      if (st && st.position==='fixed' && parseInt(st.zIndex||0,10)>=600 && st.top==='0px' && st.bottom==='0px') { el.remove(); e.preventDefault(); return; }
+    }
+  }
+  var ai=document.getElementById('ai-modal');
+  if (ai && ai.style.display!=='none' && ai.style.display!=='') { closeAiAssistant(); e.preventDefault(); return; }
+  var cal=document.getElementById('cal-overlay');
+  if (cal && cal.classList.contains('open')) { closeCal(); e.preventDefault(); return; }
+  var fo=document.getElementById('fab-overlay');
+  if (fo && fo.classList.contains('open')) {
+    var fd=document.getElementById('fab-detail');
+    if (fd && fd.style.display!=='none') backToList(); else closeFab();
+    e.preventDefault(); return;
+  }
+  var pin=document.getElementById('pin-overlay');
+  if (pin && pin.style.display==='none' && step>1 && step<4) { prevStep(); e.preventDefault(); }
+});
+
 function closeFab(){ document.getElementById('fab-overlay').classList.remove('open'); }
 document.getElementById('fab-overlay').addEventListener('click',function(e){ if(e.target===this) closeFab(); });
 
 async function fabLogin(){
   if(document.getElementById('fab-pwd').value===FAB_PWD){
     fabLoggedIn=true;
+    try{ var rm=document.getElementById('fab-remember'); if(rm&&rm.checked) localStorage.setItem('cassata_fab_ok','1'); }catch(e){}
     document.getElementById('fab-login').style.display='none';
     document.getElementById('fab-main').style.display='';
     var fe=document.getElementById('fab-ejercicio'); if(fe) fe.innerHTML=ejercicioSelectHtml('setEjercicioFab');
