@@ -518,6 +518,7 @@ function leerPrecios(solo) {
     if (!f || (solo && f !== solo)) continue;
     if (!out[f]) out[f] = { dto: 0, prods: {} };
     if (n === '*') { out[f].dto = Number(rows[i][2]) || 0; continue; }
+    if (n === '#MIN') { out[f].minimo = Number(rows[i][2]) || 0; continue; }
     var o = {};
     if (rows[i][2] !== '') o.p55 = Number(rows[i][2]);
     if (rows[i][3] !== '') o.p25 = Number(rows[i][3]);
@@ -536,6 +537,7 @@ function setPrecios(data) {
   var nuevas = [], num = function(v) { v = Number(v); return (isNaN(v) || v < 0) ? '' : Math.round(v * 100) / 100; };
   var dto = Math.min(90, Math.max(-50, Number(data.dto) || 0));
   if (dto) nuevas.push([f, '*', dto, '', '']);
+  if (data.minimo !== undefined && data.minimo !== null && data.minimo !== '') nuevas.push([f, '#MIN', Math.max(0, Number(data.minimo) || 0), '', '']);
   var pr = data.prods || {};
   Object.keys(pr).slice(0, 600).forEach(function(n) {
     var v = pr[n] || {};
