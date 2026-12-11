@@ -6,11 +6,12 @@
 
 const SHEET_NAME = 'Pedidos Cassata';
 const EMAIL_TO   = 'jmgil@heladeriascassata.es';
-const NTFY_TOPIC = 'cassata-pedidos-jmgil';
+// El canal de avisos (ntfy) es un nombre secreto: vive en la propiedad NTFY_TOPIC, no aquí.
 // ── SECRETOS: viven en Propiedades del script (Configuración del proyecto > Propiedades del script), NUNCA en git ──
 //   ANTHROPIC_API_KEY = la clave de la API (nueva)
 //   FAB_PWD           = contraseña del panel de fábrica
 //   PINS_JSON         = {"1100":"Cassata Petrer","3300":"Cassata Elda",...}
+//   NTFY_TOPIC        = nombre secreto del canal de avisos al móvil (ntfy)
 //   ENFORCE           = "1" para exigir PIN/contraseña; vacío = modo compatible (todo abierto como antes)
 // Se rellenan una sola vez ejecutando configurarUnaVez() (ver más abajo).
 function prop(k){ return PropertiesService.getScriptProperties().getProperty(k) || ''; }
@@ -214,7 +215,8 @@ function sendEmailAndNtfy(data, now, id) {
   var cuerpo = 'Nuevo pedido.\nN: ' + id + '\nHeladeria: ' + (data.heladeria||'-') + '\nEntrega: ' + fechaLeg;
   try { GmailApp.sendEmail(EMAIL_TO, asunto, cuerpo); } catch(ex) {}
   try {
-    UrlFetchApp.fetch('https://ntfy.sh/' + NTFY_TOPIC, {
+    if (!prop('NTFY_TOPIC')) throw new Error('sin NTFY_TOPIC');
+    UrlFetchApp.fetch('https://ntfy.sh/' + prop('NTFY_TOPIC'), {
       method: 'post',
       headers: { 'Title': '[' + id + '] ' + franquicia, 'Priority': 'high' },
       payload: 'Entrega: ' + fechaLeg
@@ -381,4 +383,28 @@ function setReceipt(data, who) {
     }
   }
   return jsonResp({ ok: false, error: 'Pedido no encontrado: ' + data.id });
+}
+
+
+// ── COPIA DE SEGURIDAD DIARIA ─────────────────────────────────
+// Cada madrugada guarda una copia de esta hoja en Drive (carpeta "Copias Cassata Pedidos")
+// y conserva las 45 últimas. Se activa una vez ejecutando instalarCopiaDiaria().
+function copiaDiaria() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var it = DriveApp.getFoldersByName('Copias Cassata Pedidos');
+  var folder = it.hasNext() ? it.next() : DriveApp.createFolder('Copias Cassata Pedidos');
+  var name = 'Pedidos Cassata ' + Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd');
+  if (folder.getFilesByName(name).hasNext()) return;          // ya hecha hoy
+  DriveApp.getFileById(ss.getId()).makeCopy(name, folder);
+  var files = [], fi = folder.getFiles();
+  while (fi.hasNext()) files.push(fi.next());
+  files.sort(function(a, b) { return b.getDateCreated() - a.getDateCreated(); });
+  for (var i = 45; i < files.length; i++) files[i].setTrashed(true);
+}
+function instalarCopiaDiaria() {
+  ScriptApp.getProjectTriggers().forEach(function(t) {
+    if (t.getHandlerFunction() === 'copiaDiaria') ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger('copiaDiaria').timeBased().everyDays(1).atHour(3).create();
+  copiaDiaria();
 }
