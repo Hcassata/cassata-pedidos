@@ -599,6 +599,7 @@ body[data-theme="dark"] .theme-toggle{ background:rgba(30,39,73,.9); border-colo
 <div class="screen" id="s2">
   <p class="sec-title">Selecciona productos</p>
   <p class="sec-sub">Usa + y − para añadir las unidades que necesitas.</p>
+  <button type="button" id="btn-repetir" onclick="repetirUltimo()" style="display:none;width:100%;margin:4px 0 6px;padding:11px;background:var(--gray);border:1.5px dashed var(--navy-text);color:var(--navy-text);border-radius:12px;font-weight:800;font-size:14px;cursor:pointer;">🔁 Repetir mi último pedido</button>
 
   <div class="tab-row">
     <button class="tab-btn active" id="tab-helados" onclick="switchTab('helados')">🍦 Helados</button>
@@ -1268,6 +1269,8 @@ function nextStep(){
     document.getElementById('btn-next').textContent='Ver resumen →';
   } else if(step===2){
     if(!getItems().length){ alert('Añade al menos un producto al pedido.'); return; }
+    var raros=cantidadesRaras();
+    if(raros.length && !confirm('Revisa estas cantidades, parecen muy altas:\n\n• '+raros.join('\n• ')+'\n\n¿Es correcto?')) return;
     var aj=window._ajustes||{}, cfgP=(aj.precios&&window.currentFranquicia&&aj.precios[window.currentFranquicia.nombre])||{};
     var minP=(cfgP.minimo!==undefined)?cfgP.minimo:(aj.minimo||0);
     if(minP>0 && getTotal()<minP && !confirm('El pedido mínimo es de '+minP.toFixed(2)+' €. Tu pedido es de '+getTotal().toFixed(2)+' €.\n\n¿Quieres enviarlo igualmente?')) return;
@@ -1383,6 +1386,48 @@ window.addEventListener('online',function(){ setTimeout(vaciarCola,1500); });
 setInterval(vaciarCola,45000);
 (function(){ function barra(){ var on=navigator.onLine!==false, b=document.getElementById('off-bar'); if(on){ if(b) b.remove(); return; } if(b) return; b=document.createElement('div'); b.id='off-bar'; b.style.cssText='position:fixed;top:0;left:0;right:0;z-index:900;background:#92400E;color:#fff;text-align:center;font-size:13px;padding:5px;'; b.textContent='📵 Sin conexión · puedes preparar el pedido y se enviará al volver la cobertura'; document.body.appendChild(b); }
   window.addEventListener('online',barra); window.addEventListener('offline',barra); window.addEventListener('load',barra); })();
+
+// ── REPETIR ÚLTIMO PEDIDO y AVISO DE CANTIDAD RARA ───────────
+function ultimoPedido(){
+  var L=(window._misPedidos||[]).filter(function(o){ return o.items&&o.items.length&&!/ancel/i.test(o.status||''); });
+  if(!L.length) return null;
+  return L.reduce(function(a,b){ return (Date.parse(b.createdAt)||0)>(Date.parse(a.createdAt)||0)?b:a; });
+}
+function precioActualDe(key){
+  var m=key.match(/^((?:AUX||PAN|)?.*?)|(55|25)$/); if(!m) return null;
+  var listas=[PRODUCTOS,AUX,window._PAN||[]];
+  for(var li=0;li<3;li++){ var L=listas[li]||[]; for(var c=0;c<L.length;c++){ var its=L[c].items||[]; for(var i=0;i<its.length;i++){
+    var it=its[i], pre=li===1?'AUX|':li===2?'PAN|':'';
+    if(pre+it.n===m[1]){ var p=m[2]==='25'?it.p25:(it.p55!==undefined?it.p55:it.p); return (p===undefined)?null:p; }
+  } } }
+  return null;
+}
+function repetirUltimo(){
+  var o=ultimoPedido();
+  if(!o){ alert('Todavía no tienes pedidos anteriores para repetir.'); return; }
+  if(getItems().length && !confirm('Ya tienes productos en este pedido. ¿Sustituirlos por los de tu último pedido?')) return;
+  Object.keys(qtys).forEach(function(k){ qtys[k].qty=0; });
+  var puestos=0, fuera=[];
+  o.items.forEach(function(it){
+    var p=precioActualDe(it.key), nm=nombreItem(it.key);
+    if(p===null || esAgotado(nm)){ fuera.push(nm); return; }
+    qtys[it.key]={qty:Number(it.qty)||0,price:p}; puestos++;
+  });
+  syncQtyDisplay(); saveDraft(); if(typeof updateFloatingTotal==='function') updateFloatingTotal();
+  showToast('🔁 Cargados '+puestos+' productos de tu último pedido'+(fuera.length?' ('+fuera.length+' ya no disponibles)':''));
+  if(fuera.length) alert('Estos productos del pedido anterior ya no están disponibles y no se han añadido:\n\n• '+fuera.join('\n• '));
+}
+function cantidadesRaras(){
+  var hist={}; (window._misPedidos||[]).forEach(function(o){ if(/ancel/i.test(o.status||'')) return; (o.items||[]).forEach(function(it){ (hist[it.key]=hist[it.key]||[]).push(Number(it.qty)||0); }); });
+  var raros=[];
+  getItems().forEach(function(x){
+    var q=x[1].qty, h=hist[x[0]]||[], nm=nombreItem(x[0]);
+    if(h.length>=2){ var avg=h.reduce(function(a,b){return a+b;},0)/h.length, mx=Math.max.apply(null,h);
+      if(q>Math.max(avg*3,mx+5)) raros.push(nm+': pides '+q+' (lo habitual: '+Math.round(avg)+')'); }
+    else if(q>=50) raros.push(nm+': pides '+q+' unidades');
+  });
+  return raros;
+}
 
 // ── ICONOS DE PRODUCTO (por palabra clave; si no hay, el de la sección) ──
 var ICONOS=[
@@ -2989,6 +3034,7 @@ function loadMisPedidos(silent) {
       if(p&&p.status!==o.status) changed[o.id]=true;
     });
     window._misPedidos=orders;
+    var br=document.getElementById('btn-repetir'); if(br) br.style.display=ultimoPedido()?'block':'none';
     avisoEstados(orders);
     renderMisPedidosInsight(orders);
     if(!orders.length){
