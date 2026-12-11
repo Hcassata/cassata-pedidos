@@ -150,3 +150,5 @@ Acordado con Chemari el 26 de agosto aplazar hasta "que terminara la temporada e
 - Sheet de productos: `https://docs.google.com/spreadsheets/d/194gy0_Sgz3cldc_0Ic2EymSloBupqHYidWN0Yhffz8M`
 
 **11 dic 2026 (noche)** — (6) aviso verde en la app de la franquicia cuando un pedido suyo cambia de estado desde la última vez que entró; (7) panel de fábrica > Franquicias > "Accesos": cambiar el PIN de cada franquicia y la contraseña de fábrica (acciones `get_pins`/`set_pin`/`set_fab_pwd`, solo fábrica, versión 35 del despliegue); (8) el calendario explica el plazo (3 días hábiles, 4 si es después de las 12:00) y permite "Pedir excepción", que manda email + aviso ntfy a fábrica (`action=excepcion`).
+
+**11 dic 2026 (noche, 2)** — Avisos con fecha: al publicar se puede poner "desde" y "se quita solo después del" (columnas Desde/Hasta de la hoja Avisos; versión 36). Las franquicias solo ven los avisos dentro de su fecha; en fábrica salen marcados (programado / visible / caducado).
