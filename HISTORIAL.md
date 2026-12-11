@@ -114,7 +114,7 @@ Lado fábrica (panel interno):
 - Cliente: ya no contiene la contraseña ni los PIN (`auth_check` contra el servidor). La contraseña de fábrica recordada se guarda en localStorage (`cassata_fab_pw`). La pestaña "PINs" ya no muestra los PIN (se editan en `PINS_JSON`).
 - Mismico Caudete ahora tiene código MIS en el servidor (antes PED).
 - Para cambiar un PIN o la contraseña: Apps Script > Configuración del proyecto > Propiedades del script.
-- PENDIENTE: crear clave nueva de la API de Anthropic, ponerla en `ANTHROPIC_API_KEY` y revocar la antigua (quedó expuesta en el chat). Hasta entonces los dos asistentes de IA no responden. Los móviles con la versión antigua cacheada no podrán pedir hasta recargar.
+- Clave de la API de Anthropic: renovada el 11-dic-2026 ("Cassata pedidos v2", sin caducidad, guardada solo en la propiedad `ANTHROPIC_API_KEY`). La antigua ("App1 pedidos") quedó desactivada, no borrada. Los móviles con la versión antigua cacheada no podrán pedir hasta recargar.
 
 ## Deuda técnica conocida y pendiente (aplazada, no abordada todavía)
 
