@@ -103,6 +103,8 @@ Lado fábrica (panel interno):
 - Separación por ejercicio: cada pedido pertenece al año de su **fecha de entrega** (si no tiene, al de creación). La app abre en el año en curso y hay un desplegable "Ejercicio AAAA" (desde 2026) en el panel de fábrica y en "Mis pedidos". Filtra Histórico, Resumen, Informes, Red, IA y ficha de franquicia. Los pedidos no enviados se ven siempre. `fabAllOrdersRaw` guarda todo (para la comparativa interanual); `fabAllOrders` es el ejercicio seleccionado. Al consultar un año cerrado, "Mis pedidos" pide `limit=all` (sin el tope de 50 globales) y no se autorrefresca.
 - Bug arreglado de paso: el Resumen no se redibujaba cuando el periodo no tenía pedidos (se quedaba con lo anterior).
 
+**11 dic 2026** — botón 🖨️ Imprimir en el detalle de pedido del panel de fábrica: abre el diálogo de impresión directo (iframe oculto, `printHTML`) con la misma hoja que Descargar Excel, sin pasar por descarga. Pendiente de confirmar el aspecto impreso con un pedido real.
+
 ## Deuda técnica conocida y pendiente (aplazada, no abordada todavía)
 
 Acordado con Chemari el 26 de agosto aplazar hasta "que terminara la temporada en octubre" — sigue sin tocarse a fecha de hoy (diciembre), vale la pena preguntarle si quiere abordarlo ya:

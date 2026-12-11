@@ -1559,6 +1559,16 @@ function downloadCSV(content,filename){
   document.body.removeChild(a); URL.revokeObjectURL(url);
 }
 
+// Imprime la hoja directamente (sin descargar): iframe oculto + diálogo de impresión
+function printHTML(html){
+  var old=document.getElementById('print-frame'); if(old) old.remove();
+  var f=document.createElement('iframe');
+  f.id='print-frame'; f.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
+  f.onload=function(){ try{ f.contentWindow.focus(); f.contentWindow.print(); }catch(e){ showToast('No se pudo abrir la impresión'); } };
+  document.body.appendChild(f);
+  f.srcdoc=html;
+}
+
 // ── RESET ─────────────────────────────────────────────────────
 function resetApp(){
   step=1; qtys={};
@@ -1896,6 +1906,7 @@ function showDetail(idx){
     <div class="card" style="padding:16px 18px">${ihtml}</div>
     ${obsHtml}
     <div class="fab-action-row">
+      <button class="fab-btn fab-btn-excel" onclick="printPedido(${idx})" style="background:var(--navy);">🖨️ Imprimir</button>
       <button class="fab-btn fab-btn-excel" onclick="dlExcel(${idx})">📥 Descargar Excel</button>
       <button class="fab-btn" onclick="editPedido(${idx})" style="background:#F0F4FF;color:var(--navy-text);border:1.5px solid var(--border);">✏️ Editar pedido</button>
       ${btns}
@@ -2119,6 +2130,11 @@ async function setStatus(idx, status) {
   });
 }
 
+function printPedido(idx){
+  const o=fabOrders[idx];
+  const items=(o.items||[]).map(it=>[it.key,{qty:it.qty,price:it.price}]);
+  printHTML(generateCSV(items,o.heladeria,o.contacto,o.telefono,o.fecha,o.obs));
+}
 function dlExcel(idx){
   const o=fabOrders[idx];
   const items=(o.items||[]).map(it=>[it.key,{qty:it.qty,price:it.price}]);
