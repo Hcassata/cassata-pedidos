@@ -26,11 +26,7 @@
    Scoped to the screens the franchisee actually uses (order flow + "mis
    pedidos"), not to popup modals appended straight to <body> — those keep
    their light card look on purpose, a common & safe dark-mode pattern. */
-body[data-theme="dark"] .main,
-body[data-theme="dark"] #pin-overlay,
-body[data-theme="dark"] .bottom-bar,
-body[data-theme="dark"] .steps-wrap,
-body[data-theme="dark"] .floating-total {
+body[data-theme="dark"] {
   --white:#1E2749; --cream:#12172E; --gray:#232B4D;
   --text:#E9ECFA; --text-mid:#B7C0E4; --text-light:#8590BE;
   --border:rgba(233,236,250,0.14);
@@ -39,6 +35,16 @@ body[data-theme="dark"] .floating-total {
 body[data-theme="dark"] #pin-overlay,
 body[data-theme="dark"] .main { background:var(--cream); }
 body[data-theme="dark"] .card { box-shadow:none !important; }
+body[data-theme="dark"] { background:var(--cream); color:var(--text); }
+body[data-theme="dark"] .cal-modal { background:var(--white); }
+body[data-theme="dark"] [style*="background:#fff"]:not(img),
+body[data-theme="dark"] [style*="background: #fff"]:not(img),
+body[data-theme="dark"] [style*="background:white"]:not(img) { background:var(--white) !important; }
+body[data-theme="dark"] [style*="background:#F7F9FC"],
+body[data-theme="dark"] [style*="background:#E8EDF8"] { background:var(--gray) !important; }
+body[data-theme="dark"] [style*="color:#1B2D6B"] { color:var(--navy-text) !important; }
+body[data-theme="dark"] input, body[data-theme="dark"] select, body[data-theme="dark"] textarea { background:var(--white); color:var(--text); border-color:var(--border); }
+body[data-theme="dark"] table, body[data-theme="dark"] td, body[data-theme="dark"] th { color:var(--text); }
 *{box-sizing:border-box;margin:0;padding:0;}
 body{font-family:"Barlow",sans-serif;background:var(--cream);color:var(--text);min-height:100vh;}
 
@@ -870,7 +876,7 @@ function toggleTheme(){
 }
 (function initTheme(){
   var saved = 'light';
-  try { saved = localStorage.getItem('cassata_theme') || 'light'; } catch(e){}
+  try { saved = localStorage.getItem('cassata_theme') || (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); } catch(e){}
   document.body.setAttribute('data-theme', saved);
 })();
 
@@ -1344,6 +1350,38 @@ function animateTotalCount(target){
 }
 
 // ── SEND ORDER ────────────────────────────────────────────────
+// ── SIN CONEXIÓN ──────────────────────────────────────────────
+if('serviceWorker' in navigator){ window.addEventListener('load',function(){ navigator.serviceWorker.register('sw.js').catch(function(){}); }); }
+async function hashPin(p){ var b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('cassata|'+p)); return Array.from(new Uint8Array(b)).map(function(x){return ('0'+x.toString(16)).slice(-2);}).join(''); }
+async function guardarLoginOffline(pin,nombre){ try{ localStorage.setItem('cassata_ologin',JSON.stringify({h:await hashPin(pin),nombre:nombre})); }catch(e){} }
+async function loginOffline(pin){ try{ var o=JSON.parse(localStorage.getItem('cassata_ologin')||'null'); if(o&&o.h===await hashPin(pin)) return o.nombre; }catch(e){} return null; }
+var COLA_KEY='cassata_cola';
+function leerCola(){ try{ return JSON.parse(localStorage.getItem(COLA_KEY)||'[]'); }catch(e){ return []; } }
+function guardarCola(c){ try{ localStorage.setItem(COLA_KEY,JSON.stringify(c)); }catch(e){} }
+function encolarPedido(payload,sig){ var c=leerCola().filter(function(x){return x.payload!==payload;}); c.push({payload:payload,sig:sig,savedAt:Date.now()}); guardarCola(c); }
+function quitarDeCola(payload){ guardarCola(leerCola().filter(function(x){return x.payload!==payload;})); }
+var _vaciando=false;
+async function vaciarCola(){
+  if(_vaciando||navigator.onLine===false||!window.currentFranquicia) return;
+  var c=leerCola().filter(function(x){ try{ return JSON.parse(x.payload).pin===window.currentFranquicia.pin; }catch(e){ return false; } });
+  if(!c.length) return;
+  _vaciando=true;
+  try{
+    for(var i=0;i<c.length;i++){
+      var q=c[i], found=await confirmSent(q.sig,1,0);
+      if(!found){
+        try{ if(navigator.sendBeacon) navigator.sendBeacon(SCRIPT_URL,new Blob([q.payload],{type:'text/plain'})); else fetch(SCRIPT_URL,{method:'POST',mode:'no-cors',body:q.payload}); }catch(e){}
+        found=await confirmSent(q.sig,8,3000);
+      }
+      if(found){ quitarDeCola(q.payload); if(window._pendingSend&&window._pendingSend.payload===q.payload) window._pendingSend=null; hideSendWarn(); if(typeof showToast==='function') showToast('✅ Pedido enviado: '+found.id); else alert('Pedido enviado: '+found.id); try{ loadMisPedidos(); }catch(e){} }
+    }
+  }finally{ _vaciando=false; }
+}
+window.addEventListener('online',function(){ setTimeout(vaciarCola,1500); });
+setInterval(vaciarCola,45000);
+(function(){ function barra(){ var on=navigator.onLine!==false, b=document.getElementById('off-bar'); if(on){ if(b) b.remove(); return; } if(b) return; b=document.createElement('div'); b.id='off-bar'; b.style.cssText='position:fixed;top:0;left:0;right:0;z-index:900;background:#92400E;color:#fff;text-align:center;font-size:13px;padding:5px;'; b.textContent='📵 Sin conexión · puedes preparar el pedido y se enviará al volver la cobertura'; document.body.appendChild(b); }
+  window.addEventListener('online',barra); window.addEventListener('offline',barra); window.addEventListener('load',barra); })();
+
 // ── AJUSTES: mínimo, agotados, precios por franquicia ─────────
 window._ajustes=null;
 // Nombre limpio de un artículo a partir de su clave interna ('AUX|nombre|55', 'PAN|nombre|55', 'nombre|25'…)
@@ -1352,7 +1390,9 @@ function nombreDeClave(k){ return String(k).replace(/^(AUX|PAN)\|/,'').replace(/
 function esAgotado(n){ var a=window._ajustes; return !!(a&&a.agotados&&a.agotados.indexOf(n)>-1); }
 async function cargarAjustes(){
   var r=await srvCall(Object.assign({action:'get_ajustes'},window.currentFranquicia?credFranq():credFab()),15000);
-  if(r&&r.ok){ window._ajustes=r.ajustes; buildAll(); }
+  var kc='cassata_ajustes_'+(window.currentFranquicia?window.currentFranquicia.nombre:'');
+  if(r&&r.ok){ window._ajustes=r.ajustes; try{ localStorage.setItem(kc,JSON.stringify(r.ajustes)); }catch(e){} buildAll(); }
+  else { try{ var c=JSON.parse(localStorage.getItem(kc)||'null'); if(c){ window._ajustes=c; buildAll(); } }catch(e){} }
 }
 function aplicarPrecios(){
   var a=window._ajustes, f=window.currentFranquicia?window.currentFranquicia.nombre:'';
@@ -1670,8 +1710,9 @@ async function sendOrder(){
   }
   if(!found){
     if(navigator.onLine===false){
+      encolarPedido(payload,sig); window._pendingSend={payload:payload, sig:sig};
       btn.innerHTML='Reintentar envío'; btn.disabled=false;
-      showSendWarn('📵 <strong>Sin conexión.</strong> El pedido NO se ha enviado. Tu pedido sigue guardado: cuando tengas cobertura pulsa «Reintentar envío».');
+      showSendWarn('📵 <strong>Sin conexión.</strong> El pedido NO se ha enviado todavía, pero queda guardado en este móvil y se enviará solo en cuanto vuelva la cobertura (con la app abierta). También puedes pulsar «Reintentar envío».');
       return;
     }
     window._pendingSend={payload:payload, sig:sig};
@@ -2862,21 +2903,24 @@ async function pinEnter() {
   var pin=pinBuf;
   if(err) err.textContent='Comprobando…';
   var r = await srvCall({action:'auth_check', pin:pin});
+  var offline=false;
+  if(r===null && navigator.onLine===false){ var on=await loginOffline(pin); if(on){ r={ok:true,role:'franq',nombre:on}; offline=true; } }
   if(!(r && r.ok && r.role==='franq')){
     if(err) err.textContent = r===null ? 'Sin conexión con el servidor. Inténtalo de nuevo.' : 'PIN incorrecto. Inténtalo de nuevo.';
     pinBuf=''; pinDots(); return;
   }
   if(err)err.textContent='';
   window.currentFranquicia={pin:pin,nombre:r.nombre};
+  if(!offline) guardarLoginOffline(pin,r.nombre);
   document.getElementById('historial-section').style.display='block';
   var me=document.getElementById('mis-ejercicio'); if(me) me.innerHTML=ejercicioSelectHtml('setEjercicioMis');
   document.getElementById('btn-entrar').style.display='none';
-  loadMisPedidos();
-  startHistorialRefresh();
+  if(!offline){ loadMisPedidos(); startHistorialRefresh(); }
   // Apply franchise-specific tab restrictions
   applyFranchiseTabs();
-  checkAvisos();
+  if(!offline) checkAvisos();
   cargarAjustes();
+  setTimeout(vaciarCola,2000);
 }
 function pinGoNew() {
   document.getElementById('pin-overlay').style.display='none';
