@@ -770,7 +770,23 @@ body[data-theme="dark"] .theme-toggle{ background:rgba(30,39,73,.9); border-colo
 <script>
 window._noop = function(){};
 const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzjDTfIPyQSKkjbyFXWgJSqoonpPJU_rUXPxUgyJos7HLNr3inIZaR5jU0esgYFuP6x6w/exec';
-const FAB_PWD    = 'cassata2025';
+// La contraseña de fábrica y los PIN ya NO están aquí: los valida el servidor (Apps Script).
+window._fabPwd = '';   // contraseña de fábrica introducida en esta sesión (solo en memoria)
+function credFab(){ return window._fabPwd ? {fab: window._fabPwd} : {}; }
+function credFranq(){ return window.currentFranquicia ? {pin: window.currentFranquicia.pin} : {}; }
+// Llamada de lectura al servidor (JSONP): devuelve la respuesta o null si falla
+function srvCall(params, timeoutMs){
+  return new Promise(function(resolve){
+    var cb='_sv'+Date.now()+Math.floor(Math.random()*1e6), sc=document.createElement('script'), done=false;
+    function end(v){ if(done) return; done=true; try{ delete window[cb]; sc.remove(); }catch(e){} resolve(v); }
+    window[cb]=function(d){ end(d); };
+    sc.onerror=function(){ end(null); };
+    setTimeout(function(){ end(null); }, timeoutMs||12000);
+    sc.src=SCRIPT_URL+'?callback='+cb+'&t='+Date.now()+'&data='+encodeURIComponent(JSON.stringify(params));
+    document.body.appendChild(sc);
+  });
+}
+const FRANQ_NOMBRES = ['Cassata Petrer','Cassata Elda','Cassata Alicante PAU5','Cassata Villena','Cassata Toledo','Mismico Caudete','Otra franquicia'];
 const MESES      = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
 const FESTIVOS   = new Set([
   '2025-01-01','2025-01-06','2025-03-19','2025-04-17','2025-04-18',
@@ -1307,7 +1323,7 @@ function jsonpList(timeoutMs){
     window[cb]=function(d){ end(d&&d.ok?d:null); };
     s.onerror=function(){ end(null); };
     setTimeout(function(){ end(null); }, timeoutMs||9000);
-    s.src=SCRIPT_URL+'?action=list&callback='+cb+'&t='+Date.now();
+    s.src=SCRIPT_URL+'?callback='+cb+'&t='+Date.now()+'&data='+encodeURIComponent(JSON.stringify(Object.assign({action:'list'},credFranq())));
     document.body.appendChild(s);
   });
 }
@@ -1359,6 +1375,7 @@ async function sendOrder(){
 
   var payload=JSON.stringify({
     action: 'save_with_id',
+    pin: (window.currentFranquicia?window.currentFranquicia.pin:''),
     id: ({'Cassata Elda':'ELD','Cassata Petrer':'PET','Cassata Villena':'VIL','Cassata Alicante PAU5':'PAU','Cassata Toledo':'TOL','Mismico Caudete':'MIS','Otra franquicia':'OTR'}[heladeria]||'PED')+'-000',  // ignorado: el número lo asigna siempre el servidor (se mantiene por compatibilidad)
     heladeria: heladeria, contacto: contacto, telefono: telefono, email: getSavedEmail(),
     fecha_servicio: fecha, observaciones: obs, total: total,
@@ -1654,8 +1671,8 @@ let fabHistMes='';
 
 function openFab(){
   document.getElementById('fab-overlay').classList.add('open');
-  var recordado=false; try{ recordado = localStorage.getItem('cassata_fab_ok')==='1'; }catch(e){}
-  if(!fabLoggedIn && recordado){ document.getElementById('fab-pwd').value=FAB_PWD; fabLogin(); return; }
+  var guardada=''; try{ guardada = localStorage.getItem('cassata_fab_pw')||''; }catch(e){}
+  if(!fabLoggedIn && guardada){ document.getElementById('fab-pwd').value=guardada; fabLogin(true); return; }
   if(fabLoggedIn) fabRefresh(); else fabTab('list');
 }
 // Esc = un paso atrás (solo teclado de PC): ventana abierta > asistente > calendario > panel fábrica > pasos del pedido
@@ -1685,16 +1702,21 @@ document.addEventListener('keydown', function(e){
 function closeFab(){ document.getElementById('fab-overlay').classList.remove('open'); }
 document.getElementById('fab-overlay').addEventListener('click',function(e){ if(e.target===this) closeFab(); });
 
-async function fabLogin(){
-  if(document.getElementById('fab-pwd').value===FAB_PWD){
-    fabLoggedIn=true;
-    try{ var rm=document.getElementById('fab-remember'); if(rm&&rm.checked) localStorage.setItem('cassata_fab_ok','1'); }catch(e){}
+async function fabLogin(silencioso){
+  var pw=document.getElementById('fab-pwd').value;
+  var err=document.getElementById('fab-err'); if(err) err.textContent='';
+  var r = pw ? await srvCall({action:'auth_check', fab:pw}) : null;
+  if(r && r.ok && r.role==='fab'){
+    window._fabPwd=pw; fabLoggedIn=true;
+    try{ var rm=document.getElementById('fab-remember'); if(rm&&rm.checked) localStorage.setItem('cassata_fab_pw',pw); }catch(e){}
+    document.getElementById('fab-pwd').value='';
     document.getElementById('fab-login').style.display='none';
     document.getElementById('fab-main').style.display='';
     var fe=document.getElementById('fab-ejercicio'); if(fe) fe.innerHTML=ejercicioSelectHtml('setEjercicioFab');
     await fabRefresh();
   } else {
-    document.getElementById('fab-err').textContent='Contraseña incorrecta.';
+    if(r===null){ if(err) err.textContent='No se pudo comprobar. Revisa la conexión.'; }
+    else { try{ localStorage.removeItem('cassata_fab_pw'); }catch(e){} if(err) err.textContent=silencioso?'':'Contraseña incorrecta.'; }
     document.getElementById('fab-pwd').value='';
   }
 }
@@ -1734,7 +1756,7 @@ function populateHistFilters(){
   var fSel=document.getElementById('hist-franq');
   if (fSel && !fSel.dataset.built) {
     fSel.innerHTML = '<option value="">Todas las franquicias</option>' +
-      Object.values(PIN_MAP).map(function(n){ return '<option value="'+n+'">'+n+'</option>'; }).join('');
+      FRANQ_NOMBRES.map(function(n){ return '<option value="'+n+'">'+n+'</option>'; }).join('');
     fSel.dataset.built = '1';
   }
   var mSel=document.getElementById('hist-mes');
@@ -1843,10 +1865,9 @@ async function fabTab(t){
   else if(t==='stats') { await ensureAllOrdersWithSpinner('fab-panel-stats'); renderStats(); }
   else if(t==='franq') {
     var fp=document.getElementById('fab-panel-franq');
-    if(fp) fp.innerHTML=Object.entries(PIN_MAP).map(function(e){
-      return '<div class="order-card fab-franq-card" data-nombre="'+e[1]+'" style="cursor:pointer;">'+
-        '<div class="order-card-top"><span class="order-heladeria">'+e[1]+'</span>'+
-        '<span class="order-status status-pending" style="font-size:13px;">PIN: '+e[0]+'</span></div>'+
+    if(fp) fp.innerHTML=FRANQ_NOMBRES.map(function(n){
+      return '<div class="order-card fab-franq-card" data-nombre="'+n+'" style="cursor:pointer;">'+
+        '<div class="order-card-top"><span class="order-heladeria">'+n+'</span></div>'+
         '<div class="order-meta">Pulsa para ver sus pedidos →</div></div>';
     }).join('');
     document.querySelectorAll('.fab-franq-card').forEach(function(el){
@@ -2076,6 +2097,7 @@ function editPedido(idx) {
     var fd = new FormData();
     fd.append('data', JSON.stringify({
       action: 'update_items',
+      fab: window._fabPwd,
       id: o.id,
       items: validItems,
       total: newTotal
@@ -2197,7 +2219,7 @@ async function setStatus(idx, status) {
     modal.remove();
     try {
       const fd = new FormData();
-      fd.append('data', JSON.stringify({action:'status', id:o.id, status:status, mensaje:msg}));
+      fd.append('data', JSON.stringify({action:'status', fab:window._fabPwd, id:o.id, status:status, mensaje:msg}));
       await fetch(SCRIPT_URL, {method:'POST', mode:'no-cors', body:fd});
     } catch(e){ console.warn(e); }
     fabOrders[idx].status = status;
@@ -2514,16 +2536,14 @@ buildAll();
 // Active orders (Pendiente / En preparación) only — small, fast, always complete.
 async function fabFetchActive() {
   try {
-    var r = await fetch(SCRIPT_URL+'?action=list&status=activos');
-    var d = await r.json();
+    var d = await srvCall(Object.assign({action:'list',status:'activos'},credFab()),20000);
     if(d && d.ok) fabOrders = d.orders || [];
   } catch(e) { console.warn('fabFetchActive error:', e); }
 }
 // Full order history, every status, no cap — used for stats/informes/mapa/IA.
 async function fabFetchAll() {
   try {
-    var r = await fetch(SCRIPT_URL+'?action=list&limit=all');
-    var d = await r.json();
+    var d = await srvCall(Object.assign({action:'list',limit:'all'},credFab()),30000);
     if(d && d.ok) { fabAllOrdersRaw = d.orders || []; applyEjercicioFab(); }
     _allOrdersLoadedAt = Date.now();
   } catch(e) { console.warn('fabFetchAll error:', e); }
@@ -2540,7 +2560,6 @@ fabFetchActive().then(updateBadge);
 // ── FACTORY TAB WITH FRANQ ───────────────────────────────────────────────────
 var _origFabTab = fabTab;
 // ── PIN SYSTEM ───────────────────────────────────────────────────────────────
-var PIN_MAP = {'1100':'Cassata Petrer','3300':'Cassata Elda','4400':'Cassata Alicante PAU5','5500':'Cassata Villena','6600':'Cassata Toledo','7700':'Mismico Caudete','0000':'Otra franquicia'};
 window.currentFranquicia = null;
 var pinBuf = '';
 
@@ -2555,12 +2574,18 @@ function pinPress(v) {
   if(pinBuf.length>=4) return;
   pinBuf+=v; pinDots();
 }
-function pinEnter() {
-  var nombre=PIN_MAP[pinBuf];
+async function pinEnter() {
   var err=document.getElementById('pin-err');
-  if(!nombre){ if(err)err.textContent='PIN incorrecto. Inténtalo de nuevo.'; pinBuf=''; pinDots(); return; }
+  if(pinBuf.length<4) return;
+  var pin=pinBuf;
+  if(err) err.textContent='Comprobando…';
+  var r = await srvCall({action:'auth_check', pin:pin});
+  if(!(r && r.ok && r.role==='franq')){
+    if(err) err.textContent = r===null ? 'Sin conexión con el servidor. Inténtalo de nuevo.' : 'PIN incorrecto. Inténtalo de nuevo.';
+    pinBuf=''; pinDots(); return;
+  }
   if(err)err.textContent='';
-  window.currentFranquicia={pin:pinBuf,nombre:nombre};
+  window.currentFranquicia={pin:pin,nombre:r.nombre};
   document.getElementById('historial-section').style.display='block';
   var me=document.getElementById('mis-ejercicio'); if(me) me.innerHTML=ejercicioSelectHtml('setEjercicioMis');
   document.getElementById('btn-entrar').style.display='none';
@@ -2661,7 +2686,7 @@ function loadMisPedidos(silent) {
     delete window[cb]; s.remove();
     if(!silent) el.innerHTML='<div style="text-align:center;padding:20px;color:var(--text-light);">Error de conexión</div>';
   };
-  s.src='https://script.google.com/macros/s/AKfycbzjDTfIPyQSKkjbyFXWgJSqoonpPJU_rUXPxUgyJos7HLNr3inIZaR5jU0esgYFuP6x6w/exec?action=list'+(esAnoActual?'':'&limit=all')+'&callback='+cb+'&t='+Date.now();
+  s.src='https://script.google.com/macros/s/AKfycbzjDTfIPyQSKkjbyFXWgJSqoonpPJU_rUXPxUgyJos7HLNr3inIZaR5jU0esgYFuP6x6w/exec?callback='+cb+'&t='+Date.now()+'&data='+encodeURIComponent(JSON.stringify(Object.assign({action:'list'},esAnoActual?{}:{limit:'all'},credFranq())));
   document.body.appendChild(s);
 }
 
@@ -3057,6 +3082,9 @@ function avisosCall(params, onOk, onErr) {
     if (data && data.ok) onOk(data); else if (onErr) onErr(data);
   };
   s.onerror = function(){ delete window[cb]; s.remove(); if (onErr) onErr(null); };
+  var soloFab = (params.action==='set_aviso' || params.action==='clear_aviso');
+  var creds = soloFab ? credFab() : (window.currentFranquicia ? credFranq() : credFab());
+  params = Object.assign({}, params, creds);
   s.src = SCRIPT_URL + '?callback=' + cb + '&t=' + Date.now() + '&data=' + encodeURIComponent(JSON.stringify(params));
   document.body.appendChild(s);
 }
@@ -3112,7 +3140,7 @@ async function renderAvisosPanel() {
   el.innerHTML = '<div class="empty-msg"><div class="empty-icon">⏳</div>Cargando avisos…</div>';
   avisosCall({ action:'get_avisos' }, function(data){
     var avisos = data.avisos || [];
-    var franqOptions = Object.values(PIN_MAP).map(function(n){
+    var franqOptions = FRANQ_NOMBRES.map(function(n){
       return '<label style="display:flex;align-items:center;gap:6px;font-size:14px;color:var(--navy-text);padding:4px 0;"><input type="checkbox" class="aviso-franq-chk" value="'+n+'"> '+n+'</label>';
     }).join('');
     var productNames = getAllProductNames();
@@ -3827,6 +3855,7 @@ function sendAiMessage() {
   };
   _s.src = 'https://script.google.com/macros/s/AKfycbzjDTfIPyQSKkjbyFXWgJSqoonpPJU_rUXPxUgyJos7HLNr3inIZaR5jU0esgYFuP6x6w/exec?action=ai_chat&callback='+_cb+'&data='+encodeURIComponent(JSON.stringify({
     action: 'ai_chat',
+    pin: (window.currentFranquicia?window.currentFranquicia.pin:''),
     system: systemPrompt,
     messages: _aiHistory
   }));
@@ -4069,6 +4098,7 @@ function sendIA() {
   };
   _iaScript.src = SCRIPT_URL + '?action=ai_chat&callback=' + _iaCb + '&data=' + encodeURIComponent(JSON.stringify({
     action: 'ai_chat',
+    fab: window._fabPwd,
     system: context,
     messages: _iaSendHistory
   }));
