@@ -162,3 +162,5 @@ Acordado con Chemari el 26 de agosto aplazar hasta "que terminara la temporada e
 **11 dic 2026 (noche, 6)** — Modo oscuro global (toda la app incl. fábrica y calendario; por defecto sigue el tema del móvil). Sin conexión: `sw.js` (service worker, página siempre red-primero para no frenar las actualizaciones) + cola de pedidos en localStorage (`cassata_cola`; se envía sola al volver la red, comprobando antes que no haya llegado) + entrada con PIN sin red (hash del último PIN correcto, `cassata_ologin`) + ajustes/precios cacheados. Pendiente de probar en móvil real con modo avión.
 
 **11 dic 2026 (noche, 7)** — Pedido mínimo por cliente: en Ajustes > tarifa de cada cliente hay un campo "pedido mínimo de este cliente" (vacío = usa el general, 0 = sin mínimo). Se guarda en la hoja Precios (fila `#MIN`). Versión 39 del despliegue.
+
+**11 dic 2026 (noche, 8)** — Iconos por producto (en lugar de fotos, que no hay): emoji elegido por palabra clave del nombre (tabla `ICONOS` en index.html; si no coincide, el de la sección). Se pintan con CSS `data-ico`, sin tocar el texto del nombre. Fotos reales: pendiente, si Chemari las hace con el móvil (carpeta assets/fotos).
