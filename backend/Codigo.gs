@@ -105,6 +105,17 @@ function dispatch(data) {
   var strict = enforce();
   // Comprobación de credenciales (sirve para el login de fábrica y de franquicia)
   if (action === 'auth_check') return jsonResp(who ? { ok: true, role: who.role, nombre: who.nombre || '' } : { ok: false, code: 'AUTH' });
+  // Gestión de accesos (solo fábrica) y solicitudes (solo franquicias): siempre exigen credenciales
+  if (action === 'get_pins' || action === 'set_pin' || action === 'set_fab_pwd') {
+    if (!(who && who.role === 'fab')) return denied();
+    if (action === 'get_pins')    return getPins();
+    if (action === 'set_pin')     return setPin(data);
+    return setFabPwd(data);
+  }
+  if (action === 'excepcion') {
+    if (!(who && who.role === 'franq')) return denied();
+    return solicitarExcepcion(data, who);
+  }
   if (action === 'save' || action === 'save_with_id') {
     if (strict) {
       if (!who) return denied();
@@ -407,4 +418,49 @@ function instalarCopiaDiaria() {
   });
   ScriptApp.newTrigger('copiaDiaria').timeBased().everyDays(1).atHour(3).create();
   copiaDiaria();
+}
+
+
+// ── GESTIÓN DE PIN Y CONTRASEÑA DESDE EL PANEL ────────────────
+function getPins() {
+  var m = pinsMap(), porNombre = {};
+  Object.keys(m).forEach(function(pin) { porNombre[m[pin]] = pin; });
+  return jsonResp({ ok: true, pins: porNombre });
+}
+function setPin(data) {
+  var nombre = String(data.nombre || ''), nuevo = String(data.pin || '');
+  if (!/^d{4}$/.test(nuevo)) return jsonResp({ ok: false, error: 'El PIN debe tener 4 cifras' });
+  var m = pinsMap(), existe = false;
+  Object.keys(m).forEach(function(pin) { if (m[pin] === nombre) existe = true; });
+  if (!existe) return jsonResp({ ok: false, error: 'Franquicia desconocida' });
+  if (m[nuevo] && m[nuevo] !== nombre) return jsonResp({ ok: false, error: 'Ese PIN ya lo usa otra franquicia' });
+  Object.keys(m).forEach(function(pin) { if (m[pin] === nombre) delete m[pin]; });
+  m[nuevo] = nombre;
+  PropertiesService.getScriptProperties().setProperty('PINS_JSON', JSON.stringify(m));
+  return jsonResp({ ok: true });
+}
+function setFabPwd(data) {
+  var nuevo = String(data.nuevo || '');
+  if (nuevo.length < 8) return jsonResp({ ok: false, error: 'La contraseña debe tener al menos 8 caracteres' });
+  PropertiesService.getScriptProperties().setProperty('FAB_PWD', nuevo);
+  return jsonResp({ ok: true });
+}
+
+// ── SOLICITUD DE EXCEPCIÓN DE FECHA (la franquicia necesita entrega antes del plazo) ──
+function solicitarExcepcion(data, who) {
+  var fecha = String(data.fecha || '').slice(0, 10), motivo = String(data.motivo || '').slice(0, 500),
+      tel = String(data.telefono || '').slice(0, 30), contacto = String(data.contacto || '').slice(0, 80);
+  if (!/^d{4}-d{2}-d{2}$/.test(fecha)) return jsonResp({ ok: false, error: 'Fecha no válida' });
+  var franq = who.nombre.replace(/^cassatas*/i, '');
+  var cuerpo = 'Solicitud de excepción de plazo\n\nFranquicia: ' + who.nombre + '\nFecha deseada: ' + fecha +
+    '\nContacto: ' + (contacto || '-') + '\nTeléfono: ' + (tel || '-') + '\nMotivo: ' + (motivo || '-');
+  try { GmailApp.sendEmail(EMAIL_TO, '[EXCEPCIÓN] ' + franq + ' pide entrega el ' + fecha, cuerpo); } catch (ex) {}
+  try {
+    if (prop('NTFY_TOPIC')) UrlFetchApp.fetch('https://ntfy.sh/' + prop('NTFY_TOPIC'), {
+      method: 'post',
+      headers: { 'Title': 'Excepcion de plazo - ' + franq, 'Priority': 'high' },
+      payload: 'Pide entrega el ' + fecha + (tel ? ' · Tel ' + tel : '')
+    });
+  } catch (ex) {}
+  return jsonResp({ ok: true });
 }
