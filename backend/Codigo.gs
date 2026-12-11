@@ -18,14 +18,41 @@ function prop(k){ return PropertiesService.getScriptProperties().getProperty(k) 
 function enforce(){ return prop('ENFORCE') === '1'; }
 function pinsMap(){ try { return JSON.parse(prop('PINS_JSON') || '{}'); } catch(e) { return {}; } }
 // Quién llama: {role:'fab'} | {role:'franq', nombre:'Cassata Petrer'} | null
+// Bloqueo anti-adivinación: 5 fallos seguidos de un mismo dispositivo => 15 min bloqueado.
+// Además, si en una hora hay 40+ fallos entre todos, solo pasan los dispositivos que ya entraron bien.
+var _lock = false;
 function whoAmI(data) {
-  var pw = prop('FAB_PWD');
-  if (pw && data && data.fab && String(data.fab) === pw) return { role: 'fab' };
-  var nombre = data && data.pin ? pinsMap()[String(data.pin)] : null;
-  if (nombre) return { role: 'franq', nombre: nombre };
+  var dev = String((data && data.dev) || 'anon').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40) || 'anon';
+  var tieneCred = !!(data && (data.pin || data.fab));
+  var cache = CacheService.getScriptCache(), gl = 0;
+  if (tieneCred) {
+    gl = Number(cache.get('f_all') || 0);
+    if (cache.get('lk_' + dev) || (gl >= 40 && !cache.get('ok_' + dev))) { _lock = true; return null; }
+  }
+  var pw = prop('FAB_PWD'), who = null;
+  if (pw && data && data.fab && String(data.fab) === pw) who = { role: 'fab' };
+  else {
+    var nombre = data && data.pin ? pinsMap()[String(data.pin)] : null;
+    if (nombre) who = { role: 'franq', nombre: nombre };
+  }
+  if (who) { if (tieneCred) { cache.put('ok_' + dev, '1', 21600); cache.remove('f_' + dev); } return who; }
+  if (tieneCred) {
+    var n = Number(cache.get('f_' + dev) || 0) + 1;
+    cache.put('f_' + dev, String(n), 900);
+    cache.put('f_all', String(gl + 1), 3600);
+    if (n >= 5) { cache.put('lk_' + dev, '1', 900); _lock = true; avisarBloqueo(dev, gl + 1); }
+  }
   return null;
 }
-function denied() { return jsonResp({ ok: false, error: 'No autorizado', code: 'AUTH' }); }
+function avisarBloqueo(dev, global) {
+  var cache = CacheService.getScriptCache();
+  if (cache.get('nt_' + dev)) return;
+  cache.put('nt_' + dev, '1', 900);
+  var txt = 'Un dispositivo ha fallado 5 veces el PIN/contraseña y queda bloqueado 15 minutos. Fallos totales en la última hora: ' + global + '.';
+  try { GmailApp.sendEmail(EMAIL_TO, '[SEGURIDAD] Intentos fallidos de PIN', txt); } catch (e) {}
+  try { if (prop('NTFY_TOPIC')) UrlFetchApp.fetch('https://ntfy.sh/' + prop('NTFY_TOPIC'), { method: 'post', headers: { 'Title': 'Bloqueo de PIN', 'Priority': 'high' }, payload: txt }); } catch (e) {}
+}
+function denied() { return jsonResp({ ok: false, error: _lock ? 'Demasiados intentos' : 'No autorizado', code: _lock ? 'LOCK' : 'AUTH' }); }
 // Pone la tabla de PIN (una vez). FAB_PWD y ANTHROPIC_API_KEY se añaden a mano en Propiedades del script.
 function configurarUnaVez() {
   var props = PropertiesService.getScriptProperties();
@@ -104,7 +131,7 @@ function dispatch(data) {
   var who = whoAmI(data);
   var strict = enforce();
   // Comprobación de credenciales (sirve para el login de fábrica y de franquicia)
-  if (action === 'auth_check') return jsonResp(who ? { ok: true, role: who.role, nombre: who.nombre || '' } : { ok: false, code: 'AUTH' });
+  if (action === 'auth_check') return jsonResp(who ? { ok: true, role: who.role, nombre: who.nombre || '' } : { ok: false, code: _lock ? 'LOCK' : 'AUTH' });
   // Gestión de accesos (solo fábrica) y solicitudes (solo franquicias): siempre exigen credenciales
   if (action === 'get_pins' || action === 'set_pin' || action === 'set_fab_pwd') {
     if (!(who && who.role === 'fab')) return denied();

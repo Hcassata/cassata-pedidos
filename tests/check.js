@@ -70,5 +70,22 @@ t('mes dd/mm/aaaa', r("mesKeyPedido({fecha:'08/12/2026 10:00'})") === '2026-12')
   t('backend protege ' + a, new RegExp("'" + a + "'").test(back)));
 t('backend tiene copia diaria', /function copiaDiaria/.test(back));
 
+// 5) Bloqueo de PIN en el servidor (con CacheService simulado)
+{
+  const store={}, cacheMock={get:k=>store[k]===undefined?null:store[k],put:(k,v)=>{store[k]=v;},remove:k=>{delete store[k];}};
+  const sb={CacheService:{getScriptCache:()=>cacheMock},GmailApp:{sendEmail(){}},UrlFetchApp:{fetch(){}},EMAIL_TO:'x',Object,String,Number,
+    prop:k=>({FAB_PWD:'secreto-largo'}[k]||''),pinsMap:()=>({'1100':'Cassata Petrer'}),jsonResp:o=>o};
+  vm.createContext(sb);
+  const src=back.slice(back.indexOf('var _lock = false;'),back.indexOf('// Pone la tabla de PIN'));
+  vm.runInContext(src,sb);
+  const q=(d)=>vm.runInContext('whoAmI('+JSON.stringify(d)+')',sb);
+  t('PIN bueno entra',q({pin:'1100',dev:'a'})&&q({pin:'1100',dev:'a'}).role==='franq');
+  for(let i=0;i<5;i++) q({pin:'9999',dev:'b'});
+  t('5 fallos bloquean el dispositivo',q({pin:'1100',dev:'b'})===null);
+  t('otro dispositivo sigue entrando',q({pin:'1100',dev:'c'})!==null);
+  t('sin credenciales no cuenta fallo',(q({dev:'d'}),store['f_d']===undefined));
+  t('contraseña de fábrica entra',q({fab:'secreto-largo',dev:'e'}).role==='fab');
+}
+
 console.log((fallos ? '\n' + fallos + ' FALLO(S), ' : '\n') + ok + ' comprobaciones correctas.');
 process.exit(fallos ? 1 : 0);

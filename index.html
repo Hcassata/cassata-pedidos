@@ -795,8 +795,10 @@ window._noop = function(){};
 const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzjDTfIPyQSKkjbyFXWgJSqoonpPJU_rUXPxUgyJos7HLNr3inIZaR5jU0esgYFuP6x6w/exec';
 // La contraseña de fábrica y los PIN ya NO están aquí: los valida el servidor (Apps Script).
 window._fabPwd = '';   // contraseña de fábrica introducida en esta sesión (solo en memoria)
-function credFab(){ return window._fabPwd ? {fab: window._fabPwd} : {}; }
-function credFranq(){ return window.currentFranquicia ? {pin: window.currentFranquicia.pin} : {}; }
+// Identificador anónimo de este dispositivo (para el bloqueo anti-adivinación de PIN)
+function devId(){ try{ var d=localStorage.getItem('cassata_dev'); if(!d){ d='d'+Math.random().toString(36).slice(2,12)+Date.now().toString(36); localStorage.setItem('cassata_dev',d); } return d; }catch(e){ return 'anon'; } }
+function credFab(){ return window._fabPwd ? {fab: window._fabPwd, dev: devId()} : {}; }
+function credFranq(){ return window.currentFranquicia ? {pin: window.currentFranquicia.pin, dev: devId()} : {}; }
 // Llamada de lectura al servidor (JSONP): devuelve la respuesta o null si falla
 function srvCall(params, timeoutMs){
   return new Promise(function(resolve){
@@ -1761,7 +1763,7 @@ async function sendOrder(){
 
   var payload=JSON.stringify({
     action: 'save_with_id',
-    pin: (window.currentFranquicia?window.currentFranquicia.pin:''),
+    pin: (window.currentFranquicia?window.currentFranquicia.pin:''), dev: devId(),
     id: ({'Cassata Elda':'ELD','Cassata Petrer':'PET','Cassata Villena':'VIL','Cassata Alicante PAU5':'PAU','Cassata Toledo':'TOL','Mismico Caudete':'MIS','Otra franquicia':'OTR'}[heladeria]||'PED')+'-000',  // ignorado: el número lo asigna siempre el servidor (se mantiene por compatibilidad)
     heladeria: heladeria, contacto: contacto, telefono: telefono, email: getSavedEmail(),
     fecha_servicio: fecha, observaciones: obs, total: total,
@@ -2089,7 +2091,7 @@ document.getElementById('fab-overlay').addEventListener('click',function(e){ if(
 async function fabLogin(silencioso){
   var pw=document.getElementById('fab-pwd').value;
   var err=document.getElementById('fab-err'); if(err) err.textContent='';
-  var r = pw ? await srvCall({action:'auth_check', fab:pw}) : null;
+  var r = pw ? await srvCall({action:'auth_check', fab:pw, dev:devId()}) : null;
   if(r && r.ok && r.role==='fab'){
     window._fabPwd=pw; fabLoggedIn=true;
     try{ var rm=document.getElementById('fab-remember'); if(rm&&rm.checked) localStorage.setItem('cassata_fab_pw',pw); }catch(e){}
@@ -2100,6 +2102,7 @@ async function fabLogin(silencioso){
     await fabRefresh();
   } else {
     if(r===null){ if(err) err.textContent='No se pudo comprobar. Revisa la conexión.'; }
+    else if(r.code==='LOCK'){ if(err) err.textContent='Demasiados intentos. Espera 15 minutos.'; }
     else { try{ localStorage.removeItem('cassata_fab_pw'); }catch(e){} if(err) err.textContent=silencioso?'':'Contraseña incorrecta.'; }
     document.getElementById('fab-pwd').value='';
   }
@@ -2969,11 +2972,11 @@ async function pinEnter() {
   if(pinBuf.length<4) return;
   var pin=pinBuf;
   if(err) err.textContent='Comprobando…';
-  var r = await srvCall({action:'auth_check', pin:pin});
+  var r = await srvCall({action:'auth_check', pin:pin, dev:devId()});
   var offline=false;
   if(r===null && navigator.onLine===false){ var on=await loginOffline(pin); if(on){ r={ok:true,role:'franq',nombre:on}; offline=true; } }
   if(!(r && r.ok && r.role==='franq')){
-    if(err) err.textContent = r===null ? 'Sin conexión con el servidor. Inténtalo de nuevo.' : 'PIN incorrecto. Inténtalo de nuevo.';
+    if(err) err.textContent = r===null ? 'Sin conexión con el servidor. Inténtalo de nuevo.' : (r.code==='LOCK' ? 'Demasiados intentos. Espera 15 minutos y vuelve a probar.' : 'PIN incorrecto. Inténtalo de nuevo.');
     pinBuf=''; pinDots(); return;
   }
   if(err)err.textContent='';
