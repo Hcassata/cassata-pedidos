@@ -52,6 +52,14 @@ t('25 dic 2027 festivo', r("isHabil(new Date(2027,11,25))") === false);
 t('1 ene 2027 festivo', r("isHabil(new Date(2027,0,1))") === false);
 t('isoDate', r("isoDate(new Date(2027,2,5))") === '2027-03-05');
 
+// precio actual a partir de una clave (usado por 'Repetir último pedido')
+vm.runInContext(extraer(todo,'precioActualDe'),ctx);
+vm.runInContext("var PRODUCTOS=[{cat:'x',items:[{n:'Choco',p55:10,p25:5}]}],AUX=[{cat:'y',items:[{n:'Vaso',p:2}]}];var window={};",ctx);
+t('precio 5,5L',r("precioActualDe('Choco|55')")===10);
+t('precio 2,5L',r("precioActualDe('Choco|25')")===5);
+t('precio AUX',r("precioActualDe('AUX|Vaso|55')")===2);
+t('precio desconocido',r("precioActualDe('Nada|55')")===null);
+
 // importes y meses
 t('eur formatea', r("eur(1234.5)") === '1234,50 €');
 t('mes ISO', r("mesKeyPedido({fecha:'2026-12-08T00:00:00'})") === '2026-12');

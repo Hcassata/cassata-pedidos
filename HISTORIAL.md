@@ -164,3 +164,5 @@ Acordado con Chemari el 26 de agosto aplazar hasta "que terminara la temporada e
 **11 dic 2026 (noche, 7)** — Pedido mínimo por cliente: en Ajustes > tarifa de cada cliente hay un campo "pedido mínimo de este cliente" (vacío = usa el general, 0 = sin mínimo). Se guarda en la hoja Precios (fila `#MIN`). Versión 39 del despliegue.
 
 **11 dic 2026 (noche, 8)** — Iconos por producto (en lugar de fotos, que no hay): emoji elegido por palabra clave del nombre (tabla `ICONOS` en index.html; si no coincide, el de la sección). Se pintan con CSS `data-ico`, sin tocar el texto del nombre. Fotos reales: pendiente, si Chemari las hace con el móvil (carpeta assets/fotos).
+
+**11 dic 2026 (noche, 9)** — "🔁 Repetir mi último pedido" (carga el último pedido no cancelado con los precios y agotados de hoy; avisa de lo que ya no existe) y aviso de **cantidades raras** al pasar al resumen (más de 3 veces la media de ese artículo, o 50+ si no hay historial). Solo frontend.
