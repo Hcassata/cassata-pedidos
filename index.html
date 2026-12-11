@@ -1297,9 +1297,57 @@ function animateTotalCount(target){
 }
 
 // ── SEND ORDER ────────────────────────────────────────────────
-function sendOrder(){
+// ── ENVÍO CON CONFIRMACIÓN REAL ───────────────────────────────
+// El POST sale sin respuesta (no-cors). Para saber si llegó, se consulta la lista
+// de pedidos y se busca el nuestro. Solo si aparece se muestra el éxito y el nº real.
+function jsonpList(timeoutMs){
+  return new Promise(function(resolve){
+    var cb='_cf'+Date.now()+Math.floor(Math.random()*1000), s=document.createElement('script'), done=false;
+    function end(v){ if(done) return; done=true; try{ delete window[cb]; s.remove(); }catch(e){} resolve(v); }
+    window[cb]=function(d){ end(d&&d.ok?d:null); };
+    s.onerror=function(){ end(null); };
+    setTimeout(function(){ end(null); }, timeoutMs||9000);
+    s.src=SCRIPT_URL+'?action=list&callback='+cb+'&t='+Date.now();
+    document.body.appendChild(s);
+  });
+}
+function findSentOrder(orders, sig){
+  var best=null;
+  (orders||[]).forEach(function(o){
+    if(o.heladeria!==sig.heladeria) return;
+    var ct=Date.parse(o.createdAt); if(isNaN(ct) || ct < sig.t0-120000) return;
+    var f=parseFechaCassata(o.fecha); if(!f || isoDate(f)!==sig.fecha) return;
+    var tot=parseFloat(String(o.total).replace(',','.'))||0;
+    var okTot=Math.abs(tot-sig.total)<0.011, okN=(o.items||[]).length===sig.n;
+    if(!(okTot||okN)) return;
+    if(!best || ct>Date.parse(best.createdAt)) best=o;
+  });
+  return best;
+}
+async function confirmSent(sig, tries, waitMs){
+  for(var i=0;i<tries;i++){
+    if(i>0) await new Promise(function(r){ setTimeout(r, waitMs); });
+    var d=await jsonpList(9000);
+    var o=d?findSentOrder(d.orders,sig):null;
+    if(o) return o;
+  }
+  return null;
+}
+function showSendWarn(msg){
+  var w=document.getElementById('send-warn');
+  if(!w){
+    w=document.createElement('div'); w.id='send-warn';
+    w.style.cssText='background:#FEF3C7;border:2px solid #F59E0B;color:#78350F;border-radius:12px;padding:12px 14px;margin:0 0 14px;font-size:14px;line-height:1.4;';
+    var s3=document.getElementById('s3'); s3.insertBefore(w, s3.firstChild);
+  }
+  w.innerHTML=msg; w.style.display='';
+}
+function hideSendWarn(){ var w=document.getElementById('send-warn'); if(w) w.style.display='none'; }
+
+async function sendOrder(){
   const btn=document.getElementById('btn-next');
   btn.innerHTML='<span class="btn-spinner"></span>Enviando…'; btn.disabled=true;
+  hideSendWarn();
   const heladeria=window.currentFranquicia?window.currentFranquicia.nombre:(document.getElementById('heladeria')?document.getElementById('heladeria').value:'');
   const fecha=document.getElementById('fecha').value;
   const contacto=document.getElementById('contacto').value;
@@ -1307,63 +1355,60 @@ function sendOrder(){
   const obs=document.getElementById('obs').value;
   const items=getItems();
   const total=getTotal();
+  var sig={heladeria:heladeria, fecha:fecha, total:total, n:items.length, t0:Date.now()};
 
-  // Send to Google Sheets - fire and forget (no-cors, no await)
-  var FRANQ_PREFIX2 = {'Cassata Elda':'ELD','Cassata Petrer':'PET','Cassata Villena':'VIL','Cassata Alicante PAU5':'PAU','Cassata Toledo':'TOL','Mismico Caudete':'MIS','Otra franquicia':'OTR'};
-  var fpx2 = FRANQ_PREFIX2[heladeria]||'PED';
-  var fmx2 = 0;
-  (typeof fabOrders!=='undefined'?fabOrders:[]).forEach(function(o){if(o.id&&o.id.startsWith(fpx2+'-')){var n=parseInt(o.id.split('-')[1])||0;if(n>fmx2)fmx2=n;}});
-  var orderId = fpx2+'-'+String(fmx2+1).padStart(3,'0');
-
-  var emailFranq = getSavedEmail();
-  var _payload = JSON.stringify({
+  var payload=JSON.stringify({
     action: 'save_with_id',
-    id: orderId,
-    heladeria: heladeria,
-    contacto: contacto,
-    telefono: telefono,
-    email: emailFranq,
-    fecha_servicio: fecha,
-    observaciones: obs,
-    total: total,
+    id: ({'Cassata Elda':'ELD','Cassata Petrer':'PET','Cassata Villena':'VIL','Cassata Alicante PAU5':'PAU','Cassata Toledo':'TOL','Mismico Caudete':'MIS','Otra franquicia':'OTR'}[heladeria]||'PED')+'-000',  // ignorado: el número lo asigna siempre el servidor (se mantiene por compatibilidad)
+    heladeria: heladeria, contacto: contacto, telefono: telefono, email: getSavedEmail(),
+    fecha_servicio: fecha, observaciones: obs, total: total,
     items: items.map(function(x){ return {key:x[0], qty:x[1].qty, price:x[1].price}; })
   });
-  var _url = 'https://script.google.com/macros/s/AKfycbzjDTfIPyQSKkjbyFXWgJSqoonpPJU_rUXPxUgyJos7HLNr3inIZaR5jU0esgYFuP6x6w/exec';
-  // Use sendBeacon for iOS reliability, fallback to fetch
-  try {
-    if (navigator.sendBeacon) {
-      var blob = new Blob([_payload], {type: 'text/plain'});
-      navigator.sendBeacon(_url, blob);
-    } else {
-      fetch(_url, {method:'POST', mode:'no-cors', body:_payload});
+
+  var found=null;
+  // Reintento: si ya hubo un envío igual, primero se comprueba si llegó (evita duplicados)
+  var prev=window._pendingSend;
+  if(prev && prev.payload===payload){
+    sig=prev.sig;
+    found=await confirmSent(sig,1,0);
+  }
+  if(!found){
+    if(navigator.onLine===false){
+      btn.innerHTML='Reintentar envío'; btn.disabled=false;
+      showSendWarn('📵 <strong>Sin conexión.</strong> El pedido NO se ha enviado. Tu pedido sigue guardado: cuando tengas cobertura pulsa «Reintentar envío».');
+      return;
     }
-  } catch(e) {
-    try { fetch(_url, {method:'POST', mode:'no-cors', body:_payload}); } catch(e2) { console.warn(e2); }
+    window._pendingSend={payload:payload, sig:sig};
+    try{
+      if(navigator.sendBeacon){ navigator.sendBeacon(SCRIPT_URL, new Blob([payload],{type:'text/plain'})); }
+      else { fetch(SCRIPT_URL,{method:'POST',mode:'no-cors',body:payload}); }
+    }catch(e){ try{ fetch(SCRIPT_URL,{method:'POST',mode:'no-cors',body:payload}); }catch(e2){ console.warn(e2); } }
+    if(!prev || prev.payload!==payload){
+      try{var fn=heladeria.replace(/^cassata\s*/i,'');var fc=fecha?new Date(fecha+'T00:00:00').toLocaleDateString('es-ES',{day:'numeric',month:'short'}):'';fetch('https://ntfy.sh/cassata-pedidos-jmgil',{method:'POST',headers:{'Title':'Pedido Cassata '+fn,'Priority':'high','Tags':'icecream'},body:'Entrega: '+fc+(contacto?' · '+contacto:'')});}catch(e){}
+    }
+    btn.innerHTML='<span class="btn-spinner"></span>Confirmando…';
+    found=await confirmSent(sig,8,3000);
   }
 
-  try{var fn=heladeria.replace(/^cassata\s*/i,'');var fc=fecha?new Date(fecha+'T00:00:00').toLocaleDateString('es-ES',{day:'numeric',month:'short'}):'';fetch('https://ntfy.sh/cassata-pedidos-jmgil',{method:'POST',headers:{'Title':'Pedido Cassata '+fn,'Priority':'high','Tags':'icecream'},body:'Entrega: '+fc+(contacto?' · '+contacto:'')});}catch(e){}
-  // NOW download CSV (after sheet is already sent)
-  // Generate client-side order reference
-  var FRANQ_PREFIX = {'Cassata Elda':'ELD','Cassata Petrer':'PET','Cassata Villena':'VIL','Cassata Alicante PAU5':'PAU','Cassata Toledo':'TOL'};
-  var prefix = FRANQ_PREFIX[heladeria] || 'PED';
-  var now = new Date();
-  var pedNum = prefix + '-' + String(now.getFullYear()).slice(2) + ('0'+(now.getMonth()+1)).slice(-2) + ('0'+now.getDate()).slice(-2) + '-' + ('0'+now.getHours()).slice(-2) + ('0'+now.getMinutes()).slice(-2);
-  // Calculate total directly from items array
-  var csvTotal = items.reduce(function(s,x){return s+x[1].qty*x[1].price;},0);
-  // Show success immediately - don't wait for download
+  if(!found){
+    btn.innerHTML='Reintentar envío'; btn.disabled=false;
+    showSendWarn('⚠️ <strong>No hemos podido confirmar que el pedido haya llegado.</strong> No lo des por enviado. Pulsa «Reintentar envío»: antes comprobamos si ya había llegado, así no se duplica. Tu pedido sigue guardado.');
+    return;
+  }
+
+  window._pendingSend=null;
+  var orderId=found.id;
+  var csvTotal=items.reduce(function(s,x){return s+x[1].qty*x[1].price;},0);
   document.getElementById('success-resumen').innerHTML=document.getElementById('resumen-card').innerHTML;
   show('s3','s4','fwd');
   fireConfetti();
   clearDraft();
   document.getElementById('bottom-bar').style.display='none';
-  var wabtn = document.getElementById('btn-whatsapp');
-  if (wabtn) { wabtn.onclick = shareWhatsApp; }
-  // Animate order number
-  if (typeof orderId !== 'undefined') animateOrderNumber(orderId);
+  var wabtn=document.getElementById('btn-whatsapp'); if(wabtn){ wabtn.onclick=shareWhatsApp; }
+  animateOrderNumber(orderId);
   document.querySelectorAll('.step-item').forEach(d=>{d.classList.remove('active');d.classList.add('done');});
 
-  // Download CSV after a short delay (avoids blocking UI on iOS)
-  var _items=items, _hel=heladeria, _con=contacto, _tel=telefono, _fec=fecha, _obs=obs, _pn=pedNum, _ct=csvTotal;
+  var _items=items,_hel=heladeria,_con=contacto,_tel=telefono,_fec=fecha,_obs=obs,_pn=orderId,_ct=csvTotal;
   setTimeout(function(){
     var csv=generateCSV(_items,_hel,_con,_tel,_fec,_obs,_pn,_ct);
     var helNom=_hel.replace(/[^a-zA-Z0-9-]/g,'-');
@@ -1572,6 +1617,7 @@ function printHTML(html){
 
 // ── RESET ─────────────────────────────────────────────────────
 function resetApp(){
+  window._pendingSend=null; hideSendWarn();
   step=1; qtys={};
   ['s1','s2','s3','s4'].forEach(s=>document.getElementById(s).classList.remove('active'));
   document.getElementById('s1').classList.add('active');

@@ -107,6 +107,8 @@ Lado fábrica (panel interno):
 
 **11 dic 2026** — (PC) tecla Esc = un paso atrás (ventana abierta → asistente → calendario → detalle/panel de fábrica → paso anterior del pedido). Panel de fábrica: casilla "Recordar en este equipo" (marcada por defecto) guarda un flag `cassata_fab_ok` en localStorage y entra sin pedir clave; no guarda la contraseña.
 
+**11 dic 2026** — envío de pedido con confirmación real (solo frontend): tras enviar, la app consulta la lista (JSONP) y busca el pedido (franquicia + fecha entrega + total/nº líneas + creado hace <2 min). Solo si aparece muestra éxito/confeti con el **nº real**; si no, avisa, mantiene el pedido y ofrece «Reintentar envío» (que primero comprueba si ya llegó, para no duplicar). Sin conexión: avisa y no envía. Pendiente: probar de punta a punta con un pedido real de prueba (franquicia Otra, PIN 0000) y borrar la fila.
+
 ## Deuda técnica conocida y pendiente (aplazada, no abordada todavía)
 
 Acordado con Chemari el 26 de agosto aplazar hasta "que terminara la temporada en octubre" — sigue sin tocarse a fecha de hoy (diciembre), vale la pena preguntarle si quiere abordarlo ya:
