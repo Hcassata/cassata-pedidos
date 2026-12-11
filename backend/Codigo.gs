@@ -112,6 +112,14 @@ function dispatch(data) {
     if (action === 'set_pin')     return setPin(data);
     return setFabPwd(data);
   }
+  if (action === 'get_ajustes') {
+    if (!who) return denied();
+    return getAjustes(who);
+  }
+  if (action === 'set_ajustes') {
+    if (!(who && who.role === 'fab')) return denied();
+    return setAjustes(data);
+  }
   if (action === 'excepcion') {
     if (!(who && who.role === 'franq')) return denied();
     return solicitarExcepcion(data, who);
@@ -478,5 +486,39 @@ function solicitarExcepcion(data, who) {
       payload: 'Pide entrega el ' + fecha + (tel ? ' · Tel ' + tel : '')
     });
   } catch (ex) {}
+  return jsonResp({ ok: true });
+}
+
+
+// ── AJUSTES: pedido mínimo, productos agotados y precios por franquicia ──
+// Se guardan en la propiedad AJUSTES_JSON: {minimo:0, agotados:[nombres], precios:{franquicia:{dto:0, prods:{nombre:%}}}}
+function leerAjustes() {
+  try { var a = JSON.parse(prop('AJUSTES_JSON') || '{}'); } catch (e) { a = {}; }
+  return { minimo: Number(a.minimo) || 0, agotados: a.agotados || [], precios: a.precios || {} };
+}
+function getAjustes(who) {
+  var a = leerAjustes();
+  if (who.role === 'franq') {
+    var p = {}; if (a.precios[who.nombre]) p[who.nombre] = a.precios[who.nombre];
+    a.precios = p;
+  }
+  return jsonResp({ ok: true, ajustes: a });
+}
+function setAjustes(data) {
+  var a = data.ajustes || {}, out = { minimo: 0, agotados: [], precios: {} };
+  out.minimo = Math.max(0, Number(a.minimo) || 0);
+  (a.agotados || []).slice(0, 200).forEach(function(n) { out.agotados.push(String(n).slice(0, 120)); });
+  var pr = a.precios || {};
+  Object.keys(pr).slice(0, 20).forEach(function(f) {
+    var dto = Math.min(90, Math.max(-50, Number(pr[f].dto) || 0)), prods = {};
+    Object.keys(pr[f].prods || {}).slice(0, 300).forEach(function(n) {
+      var v = Number(pr[f].prods[n]);
+      if (!isNaN(v)) prods[String(n).slice(0, 120)] = Math.min(90, Math.max(-50, v));
+    });
+    out.precios[String(f).slice(0, 60)] = { dto: dto, prods: prods };
+  });
+  var txt = JSON.stringify(out);
+  if (txt.length > 8500) return jsonResp({ ok: false, error: 'Demasiados ajustes' });
+  PropertiesService.getScriptProperties().setProperty('AJUSTES_JSON', txt);
   return jsonResp({ ok: true });
 }
