@@ -180,6 +180,10 @@ function dispatch(data) {
     if (strict && !who) return denied();
     return setReceipt(data, who);
   }
+  if (action === 'salud' || action === 'restaurar') {
+    if (strict && !(who && who.role === 'fab')) return denied();
+    return action === 'salud' ? getSalud() : restaurarCopia(data);
+  }
   // Solo fábrica
   if (action === 'update_items' || action === 'status' || action === 'set_aviso' || action === 'clear_aviso') {
     if (strict && !(who && who.role === 'fab')) return denied();
@@ -402,7 +406,7 @@ function setAviso(data) {
   var id = 'AV-' + new Date().getTime();
   var now = Utilities.formatDate(new Date(), 'Europe/Madrid', 'dd/MM/yyyy HH:mm');
   var franquicias = data.franquicias || 'Todas';
-  var re = /^d{4}-d{2}-d{2}$/;
+  var re = /^\d{4}-\d{2}-\d{2}$/;
   var desde = re.test(String(data.desde || '')) ? data.desde : '', hasta = re.test(String(data.hasta || '')) ? data.hasta : '';
   sheet.appendRow([id, data.mensaje, franquicias, true, now, '', '']);
   var last = sheet.getLastRow();
@@ -456,6 +460,10 @@ function setReceipt(data, who) {
 // Cada madrugada guarda una copia de esta hoja en Drive (carpeta "Copias Cassata Pedidos")
 // y conserva las 45 últimas. Se activa una vez ejecutando instalarCopiaDiaria().
 function copiaDiaria() {
+  try { copiaDiariaInterna(); }
+  catch (e) { try { GmailApp.sendEmail(EMAIL_TO, '[AVISO] Ha fallado la copia diaria', 'Error: ' + e); } catch (x) {} }
+}
+function copiaDiariaInterna() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var it = DriveApp.getFoldersByName('Copias Cassata Pedidos');
   var folder = it.hasNext() ? it.next() : DriveApp.createFolder('Copias Cassata Pedidos');
@@ -466,6 +474,52 @@ function copiaDiaria() {
   while (fi.hasNext()) files.push(fi.next());
   files.sort(function(a, b) { return b.getDateCreated() - a.getDateCreated(); });
   for (var i = 45; i < files.length; i++) files[i].setTrashed(true);
+}
+function listarCopias() {
+  var it = DriveApp.getFoldersByName('Copias Cassata Pedidos'), out = [];
+  if (!it.hasNext()) return out;
+  var fi = it.next().getFiles();
+  while (fi.hasNext()) { var f = fi.next(); out.push({ id: f.getId(), nombre: f.getName(), creada: f.getDateCreated().getTime() }); }
+  out.sort(function(a, b) { return b.creada - a.creada; });
+  return out;
+}
+// Estado de salud del sistema (solo fábrica)
+function getSalud() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet(), sheet = ss.getSheetByName(SHEET_NAME);
+  var n = Math.max(0, sheet.getLastRow() - 1);
+  var ultimo = n ? String(sheet.getRange(sheet.getLastRow(), 2).getValue()) : '';
+  var copias = [], errCopias = '';
+  try { copias = listarCopias(); } catch (e) { errCopias = String(e); }
+  var trig = ScriptApp.getProjectTriggers().filter(function(t) { return t.getHandlerFunction() === 'copiaDiaria'; }).length;
+  var cuota = -1; try { cuota = MailApp.getRemainingDailyQuota(); } catch (e) {}
+  return jsonResp({ ok: true, pedidos: n, ultimoPedido: ultimo,
+    copias: copias.slice(0, 45), ultimaCopia: copias.length ? copias[0].creada : 0, errCopias: errCopias,
+    trigger: trig > 0, correosRestantes: cuota,
+    claves: { ia: !!prop('ANTHROPIC_API_KEY'), ntfy: !!prop('NTFY_TOPIC'), pins: !!prop('PINS_JSON'), fab: !!prop('FAB_PWD'), enforce: prop('ENFORCE') === '1' },
+    ahora: new Date().getTime() });
+}
+// Recupera de una copia SOLO los pedidos que faltan en la hoja actual (nunca borra ni pisa nada)
+function restaurarCopia(data) {
+  var id = String(data.copia || '');
+  if (!listarCopias().some(function(c) { return c.id === id; })) return jsonResp({ ok: false, error: 'Copia no encontrada' });
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    var cur = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_NAME);
+    var src = SpreadsheetApp.openById(id).getSheetByName(SHEET_NAME);
+    if (!src) return jsonResp({ ok: false, error: 'La copia no tiene hoja de pedidos' });
+    var tengo = {};
+    cur.getDataRange().getValues().forEach(function(r, i) { if (i > 0) tengo[String(r[0])] = 1; });
+    var srows = src.getDataRange().getValues(), add = [];
+    for (var i = 1; i < srows.length; i++) {
+      var r = srows[i];
+      if (!r[0] || tengo[String(r[0])]) continue;
+      if (typeof r[5] === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r[5])) r[5] = "'" + r[5];
+      add.push(r);
+    }
+    if (add.length) cur.getRange(cur.getLastRow() + 1, 1, add.length, add[0].length).setValues(add);
+    return jsonResp({ ok: true, restaurados: add.length, revisados: srows.length - 1 });
+  } finally { lock.releaseLock(); }
 }
 function instalarCopiaDiaria() {
   ScriptApp.getProjectTriggers().forEach(function(t) {
@@ -484,7 +538,7 @@ function getPins() {
 }
 function setPin(data) {
   var nombre = String(data.nombre || ''), nuevo = String(data.pin || '');
-  if (!/^d{4}$/.test(nuevo)) return jsonResp({ ok: false, error: 'El PIN debe tener 4 cifras' });
+  if (!/^\d{4}$/.test(nuevo)) return jsonResp({ ok: false, error: 'El PIN debe tener 4 cifras' });
   var m = pinsMap(), existe = false;
   Object.keys(m).forEach(function(pin) { if (m[pin] === nombre) existe = true; });
   if (!existe) return jsonResp({ ok: false, error: 'Franquicia desconocida' });
@@ -505,8 +559,8 @@ function setFabPwd(data) {
 function solicitarExcepcion(data, who) {
   var fecha = String(data.fecha || '').slice(0, 10), motivo = String(data.motivo || '').slice(0, 500),
       tel = String(data.telefono || '').slice(0, 30), contacto = String(data.contacto || '').slice(0, 80);
-  if (!/^d{4}-d{2}-d{2}$/.test(fecha)) return jsonResp({ ok: false, error: 'Fecha no válida' });
-  var franq = who.nombre.replace(/^cassatas*/i, '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return jsonResp({ ok: false, error: 'Fecha no válida' });
+  var franq = who.nombre.replace(/^cassata\s*/i, '');
   var cuerpo = 'Solicitud de excepción de plazo\n\nFranquicia: ' + who.nombre + '\nFecha deseada: ' + fecha +
     '\nContacto: ' + (contacto || '-') + '\nTeléfono: ' + (tel || '-') + '\nMotivo: ' + (motivo || '-');
   try { GmailApp.sendEmail(EMAIL_TO, '[EXCEPCIÓN] ' + franq + ' pide entrega el ' + fecha, cuerpo); } catch (ex) {}
@@ -580,7 +634,7 @@ function setPrecios(data) {
 function addCliente(data) {
   var nombre = String(data.nombre || '').trim().slice(0, 40), pin = String(data.pin || '');
   if (nombre.length < 2) return jsonResp({ ok: false, error: 'Pon un nombre' });
-  if (!/^d{4}$/.test(pin)) return jsonResp({ ok: false, error: 'El PIN debe tener 4 cifras' });
+  if (!/^\d{4}$/.test(pin)) return jsonResp({ ok: false, error: 'El PIN debe tener 4 cifras' });
   var m = pinsMap();
   if (m[pin]) return jsonResp({ ok: false, error: 'Ese PIN ya lo usa otro cliente' });
   var existe = false;

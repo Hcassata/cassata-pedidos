@@ -1650,7 +1650,38 @@ async function renderAccesos(){
     '<div style="margin-top:14px;display:flex;gap:8px;"><input id="nuevo-fab" type="password" placeholder="Nueva contraseña de fábrica (mín. 8)" style="flex:1;'+inp+'">'+
     '<button onclick="guardarFabPwd()" style="background:var(--navy);color:#fff;border:none;border-radius:10px;padding:8px 12px;font-weight:700;cursor:pointer;">Cambiar</button></div>'+
     '<div style="margin-top:16px;font-weight:700;">➕ Cliente nuevo (heladería externa)</div><div style="display:flex;gap:8px;margin-top:6px;"><input id="nc-nombre" placeholder="Nombre" style="flex:1;'+inp+'"><input id="nc-pin" placeholder="PIN" maxlength="4" inputmode="numeric" style="width:70px;text-align:center;'+inp+'"><button onclick="addCliente()" style="background:var(--navy);color:#fff;border:none;border-radius:10px;padding:8px 12px;font-weight:700;cursor:pointer;">Crear</button></div>'+
-    '<div id="acc-msg" style="font-size:13px;margin-top:8px;"></div>';
+    '<div id="acc-msg" style="font-size:13px;margin-top:8px;"></div><div id="fab-sistema"></div>';
+  renderSistema();
+}
+async function renderSistema(){
+  var box=document.getElementById('fab-sistema'); if(!box) return;
+  var T='<div style="margin-top:22px;font-weight:800;color:var(--navy-text);">🩺 Salud del sistema</div>';
+  box.innerHTML=T+'<div style="font-size:13px;color:var(--text-light);">Comprobando…</div>';
+  var r=await srvCall(Object.assign({action:'salud'},credFab()),25000);
+  if(!r||!r.ok){ box.innerHTML=T+'<div style="font-size:13px;color:#E24B4A;">⚠️ No se pudo consultar el servidor.</div>'; return; }
+  var horas=r.ultimaCopia?Math.round((r.ahora-r.ultimaCopia)/36e5):null;
+  function fila(ok,txt){ return '<div style="font-size:13px;margin-top:6px;">'+(ok?'✅':'⚠️')+' '+txt+'</div>'; }
+  var h=T+
+    fila(true,'Servidor responde · <b>'+r.pedidos+'</b> pedidos guardados'+(r.ultimoPedido?' · último: '+r.ultimoPedido:''))+
+    fila(r.trigger&&horas!==null&&horas<=36,'Copia diaria: '+(horas===null?'<b>no hay copias</b>':'la última es de hace <b>'+horas+' h</b>')+(r.trigger?'':' · <b>el aviso automático está apagado</b>'))+
+    fila(r.claves.ia,'Asistente IA '+(r.claves.ia?'configurado':'<b>sin clave</b>'))+
+    fila(r.claves.ntfy,'Avisos al móvil '+(r.claves.ntfy?'configurados':'<b>sin configurar</b>'))+
+    fila(r.claves.enforce&&r.claves.pins&&r.claves.fab,'Seguridad de accesos '+(r.claves.enforce?'activa':'<b>desactivada</b>'))+
+    fila(r.correosRestantes<0||r.correosRestantes>20,'Correos que quedan hoy: <b>'+(r.correosRestantes<0?'?':r.correosRestantes)+'</b>');
+  h+='<div style="margin-top:16px;font-weight:700;">💾 Copias de seguridad</div><div style="font-size:12px;color:var(--text-light);margin-top:2px;">Recuperar añade solo los pedidos que falten. No borra ni cambia nada de lo actual.</div>';
+  h+=(r.copias.length?r.copias.slice(0,10).map(function(c){
+      return '<div style="display:flex;gap:8px;align-items:center;margin-top:8px;"><span style="flex:1;font-size:13px;">'+c.nombre.replace('Pedidos Cassata ','')+'</span>'+
+        '<button onclick="restaurarCopia(\''+c.id+'\',\''+c.nombre.replace('Pedidos Cassata ','')+'\')" style="background:var(--gray);border:1.5px solid var(--border);border-radius:10px;padding:6px 12px;font-weight:700;cursor:pointer;">Recuperar</button></div>';
+    }).join(''):'<div style="font-size:13px;margin-top:8px;">Aún no hay copias.</div>')+
+    '<div id="sis-msg" style="font-size:13px;margin-top:8px;"></div>';
+  box.innerHTML=h;
+}
+async function restaurarCopia(id,fecha){
+  if(!confirm('¿Recuperar de la copia del '+fecha+' los pedidos que falten?\n(No se borra ni se cambia nada de lo actual.)')) return;
+  var m=document.getElementById('sis-msg'); m.style.color='var(--text-mid)'; m.textContent='Recuperando…';
+  var r=await srvCall(Object.assign({action:'restaurar',copia:id},credFab()),60000);
+  m.style.color=r&&r.ok?'#2e7d32':'#E24B4A';
+  m.textContent=r&&r.ok?('✅ Revisados '+r.revisados+' pedidos de la copia. Recuperados: '+r.restaurados+'.'):((r&&r.error)||'No se pudo recuperar.');
 }
 async function guardarPin(i){
   var m=document.getElementById('acc-msg'), pin=document.getElementById('pin-'+i).value.trim();
@@ -3060,6 +3091,7 @@ function loadMisPedidos(silent) {
         '<div style="font-size:11px;color:var(--text-mid);margin-top:2px;">Pedido: '+fechaPedido+' · Entrega: '+fechaEntrega+'</div>'+
         '</div>'+
         '<span style="font-size:11px;font-weight:700;padding:3px 10px;border-radius:20px;'+sc+';">'+si+'</span></div>'+
+        lineaEstado(o)+
         '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;">'+
         '<div style="font-size:13px;color:var(--text-mid);">Total: <strong>'+tot+'</strong> · '+(o.items||[]).length+' productos</div>'+
         '<button class="repetir-btn" data-idx="'+idx+'" style="padding:5px 12px;background:var(--navy);color:#fff;border:none;border-radius:8px;font-family:Barlow Condensed,sans-serif;font-size:13px;font-weight:700;cursor:pointer;touch-action:manipulation;flex-shrink:0;">🔁 Repetir</button>'+
@@ -3090,6 +3122,22 @@ function loadMisPedidos(silent) {
 }
 
 
+// Línea de progreso del pedido: Recibido → En preparación → Enviado → Recepción revisada
+function lineaEstado(o){
+  var rev=!!(o.recepcion&&String(o.recepcion).trim());
+  var n=o.status==='Enviado'?(rev?3:2):o.status==='En preparación'?1:0;
+  var pasos=['Recibido','Preparando','Enviado','Revisado'];
+  var h='<div style="display:flex;align-items:center;margin:10px 0 4px;">';
+  pasos.forEach(function(p,i){
+    var on=i<=n;
+    h+=(i?'<div style="flex:1;height:3px;background:'+(i<=n?'#2e7d32':'var(--border)')+';"></div>':'')+
+      '<div style="text-align:center;min-width:54px;"><div style="width:18px;height:18px;border-radius:50%;margin:0 auto;background:'+(on?'#2e7d32':'var(--border)')+';color:#fff;font-size:11px;line-height:18px;font-weight:800;">'+(on?'✓':'')+'</div>'+
+      '<div style="font-size:10px;margin-top:2px;color:'+(on?'#2e7d32':'var(--text-light)')+';font-weight:'+(on?'700':'400')+';">'+p+'</div></div>';
+  });
+  h+='</div>';
+  if(o.status==='Enviado'&&!rev) h+='<div style="font-size:12px;color:#92400E;font-weight:700;">🧾 Ya ha llegado: abre el pedido y revisa la recepción</div>';
+  return h;
+}
 function showOrderModal(o, canDownload) {
   var helItems=(o.items||[]).filter(function(it){return !it.key.startsWith('AUX|')&&!it.key.startsWith('PAN|');});
   var panItems=(o.items||[]).filter(function(it){return it.key.startsWith('PAN|');});
@@ -3126,6 +3174,7 @@ function showOrderModal(o, canDownload) {
     '<span class="order-status '+sc+'" style="margin-top:4px;display:inline-block;">'+si+'</span></div>' +
     '<button class="modal-close-btn" style="background:var(--gray);border:none;border-radius:8px;width:36px;height:36px;font-size:18px;cursor:pointer;flex-shrink:0;">✕</button></div>' +
     '<div class="info-strip" style="margin-bottom:14px;"><span>🏪 <strong>'+o.heladeria+'</strong></span>'+(o.contacto?'<span>👤 <strong>'+o.contacto+'</strong></span>':'')+(o.telefono?'<span>📞 <strong>'+o.telefono+'</strong></span>':'')+'</div>' +
+    (canDownload?'':lineaEstado(o)) +
     (o.mensaje?'<div style="background:#FFF8E0;border-left:4px solid #F5C518;border-radius:0 10px 10px 0;padding:10px 14px;margin-bottom:12px;font-size:13px;color:#7A6010;">💬 <strong>Mensaje de fábrica:</strong> '+o.mensaje+'</div>':'')+
     '<div class="card" style="padding:16px 18px;margin-bottom:0;">'+ihtml+'</div>'+dlBtn+recepBtn+'</div>';
   modal.addEventListener('click',function(e){if(e.target===modal)modal.remove();});

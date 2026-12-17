@@ -87,5 +87,10 @@ t('backend tiene copia diaria', /function copiaDiaria/.test(back));
   t('contraseña de fábrica entra',q({fab:'secreto-largo',dev:'e'}).role==='fab');
 }
 
-console.log((fallos ? '\n' + fallos + ' FALLO(S), ' : '\n') + ok + ' comprobaciones correctas.');
+// 6) Expresiones del servidor con barra (antes se perdían y rompían PIN/fechas) y acciones nuevas solo de fábrica
+t('backend: ninguna regex con d{ sin barra', !/[^\\A-Za-z]d\{\d\}/.test(back));
+t('backend: ninguna regex con s* sin barra', !/\/\^[a-z]*s\*\//.test(back));
+t('backend: salud y restaurar solo fábrica', /action === 'salud' \|\| action === 'restaurar'\) \{\s+if \(strict && !\(who && who\.role === 'fab'\)\) return denied/.test(back));
+
+console.log((fallos ?'\n' + fallos + ' FALLO(S), ' : '\n') + ok + ' comprobaciones correctas.');
 process.exit(fallos ? 1 : 0);
